@@ -385,6 +385,133 @@ def build_core_sector(N, eps_d, eb, Vb, table_dd, Wpd, zeta_p=0.0, zeta_d=0.0,
     return states, H
 
 
+def build_core_sector_mb(N, eps_d, bath_eps, bath_V, bath_orb, table_dd, Wpd,
+                         zeta_p=0.0, zeta_d=0.0, eps_p=0.0,
+                         core_window=(5, 6), subtract_core_mf=True):
+    """Multi-bath XAS sector (R12): an arbitrary list of bath poles.
+
+    bath_eps / bath_V: (M, 2) on-site energies / hybridizations of the M
+    bath poles; bath_orb[b] gives the cubic d orbital (0..4) that bath b
+    hybridizes with.  Bit layout: d spin-orbitals 0..9 (as always), bath
+    b spin s at bit ND + 2*b + s, the six 2p core spin-orbitals at
+    ns + i with ns = ND + 2*M.  Everything else (SOC, d-d table, Wpd with
+    the p^6 mean-field normal ordering) is identical to build_core_sector.
+
+    The single-bath layout is the special case bath_orb = [0,1,2,3,4]
+    (anchor E8a: identical Hamiltonian to build_core_sector).
+    """
+    eps_d = _spin2(eps_d)
+    bath_eps = np.asarray(bath_eps, dtype=float).reshape(-1, 2)
+    bath_V = np.asarray(bath_V, dtype=float).reshape(-1, 2)
+    bath_orb = np.asarray(bath_orb, dtype=int).reshape(-1)
+    M = len(bath_orb)
+    ns = ND + 2 * M  # non-core spin-orbitals
+    nt = ns + NC
+    if Wpd and ns != NS:
+        # pd_coulomb uses absolute SO indices with the core at NS..NS+5;
+        # the mb sector parks the core at ns -> rebase before anything else
+        # (the mf subtraction below reads the same rebased Wpd).
+        sh = ns - NS
+        Wpd = {tuple(x + sh if x >= NS else x for x in key): v
+               for key, v in Wpd.items()}
+    if subtract_core_mf and Wpd:
+        vmf = np.zeros(ND)
+        for t in range(ND):
+            for p in range(ns, nt):  # the 6 core 2p spin-orbitals
+                vmf[t] += Wpd.get((p, t, p, t), 0.0) - Wpd.get((p, t, t, p), 0.0)
+        eps_d = eps_d - vmf.reshape(5, 2)
+    lo, hi = core_window
+    states = [
+        s
+        for s in (sum(1 << i for i in c) for c in itertools.combinations(range(nt), N))
+        if lo <= bin(s >> ns).count("1") <= hi
+    ]
+    idx = {s: n for n, s in enumerate(states)}
+    H = np.zeros((len(states), len(states)), complex)
+    soc_p = _soc_matrix(zeta_p, l=1)
+    if zeta_d:
+        T5 = cubic_to_spherical_5()
+        U2 = np.kron(T5, np.eye(2))
+        soc_d = U2 @ _soc_matrix(zeta_d, l=2) @ U2.conj().T
+    else:
+        soc_d = None
+    maskd = (1 << ND) - 1
+    maskb = (1 << ns) - 1
+    terms = [(i, j, k, l, v) for (i, j, k, l), v in Wpd.items() if abs(v) > 1e-12]
+    for n, s in enumerate(states):
+        d, rest = s & maskd, s >> ND
+        b, c6 = rest & maskb, s >> ns
+        H[n, n] += eps_p * bin(c6).count("1")
+        for a in range(5):
+            for sp in (0, 1):
+                if (s >> (2 * a + sp)) & 1:
+                    H[n, n] += eps_d[a, sp]
+        for bb in range(M):
+            for sp in (0, 1):
+                if (s >> (ND + 2 * bb + sp)) & 1:
+                    H[n, n] += bath_eps[bb, sp]
+        if zeta_p:
+            for i in range(NC):
+                if (s >> (ns + i)) & 1:
+                    H[n, n] += soc_p[i, i]
+        for i in range(NC):
+            if not ((s >> (ns + i)) & 1):
+                continue
+            for j in range(NC):
+                if i == j or ((s >> (ns + j)) & 1):
+                    continue
+                v = soc_p[j, i]
+                if abs(v) < 1e-14:
+                    continue
+                s1, g = _apply_c(s, ns + i)
+                s2, g2 = _apply_cdag(s1, ns + j)
+                H[idx[s2], n] += v * g * g2
+        if soc_d is not None:
+            for i in range(ND):
+                if not ((s >> i) & 1):
+                    continue
+                for j in range(ND):
+                    if i == j or ((s >> j) & 1):
+                        continue
+                    v = soc_d[j, i]
+                    if abs(v) < 1e-14:
+                        continue
+                    s1, g = _apply_c(s, i)
+                    s2, g2 = _apply_cdag(s1, j)
+                    H[idx[s2], n] += v * g * g2
+        # d-d interaction: table lives on the lowest 10 bits -> no extra signs
+        for d2, amp in table_dd[d]:
+            H[idx[d2 | (rest << ND)], n] += amp
+        # d-bath hybridization: bath b <-> d orbital bath_orb[b]
+        for bb in range(M):
+            a = bath_orb[bb]
+            for sp in (0, 1):
+                if bath_V[bb, sp] == 0:
+                    continue
+                i, j = 2 * a + sp, ND + 2 * bb + sp
+                for src, dst in ((j, i), (i, j)):
+                    s1, g1 = _apply_c(s, src)
+                    if s1 is None:
+                        continue
+                    s2, g2 = _apply_cdag(s1, dst)
+                    if s2 is None:
+                        continue
+                    H[idx[s2], n] += bath_V[bb, sp] * g1 * g2
+        for i, j, k, l, v in terms:
+            s4, g = _apply4(s, i, j, l, k)
+            if s4 is not None:
+                H[idx[s4], n] += v * g
+    return states, H
+
+
+def dipole_tensor_mb(ns):
+    """Dipole tensor with core indices rebased to a multi-bath sector whose
+    core shell starts at bit ns (build_core_sector_mb)."""
+    sh = ns - NS
+    return {(d, p + sh if p >= NS else p, q): v
+            for (d, p, q), v in dipole_tensor().items()}
+
+
 # ---------------------------------------------------------------- spectra
 def _one_body_matrix(E, V, states, op_terms):
     """<a|O|b> in the energy eigenbasis for O = sum t c^+_i c_j.
@@ -413,17 +540,23 @@ def _one_body_matrix(E, V, states, op_terms):
     return O
 
 
-def ground_p6(E, V, states):
-    """Index of the lowest eigenstate living in the 2p^6 block."""
-    ncore = np.array([bin(s >> NS).count("1") for s in states])
+def ground_p6(E, V, states, ns=None):
+    """Index of the lowest eigenstate living in the 2p^6 block.
+
+    ns: bit offset of the core shell (default NS = 20; the multi-bath
+    builder build_core_sector_mb uses ns = ND + 2*M)."""
+    nso = NS if ns is None else ns
+    ncore = np.array([bin(s >> nso).count("1") for s in states])
     p6 = ncore == 6
     w6 = (np.abs(V[p6, :]) ** 2).sum(axis=0)
     candidates = np.where(w6 > 0.5)[0]
     return int(candidates[np.argmin(E[candidates])])
 
 
-def ground_observables(E, V, states, temperatures=(0.0,)):
+def ground_observables(E, V, states, temperatures=(0.0,), ns=None):
     """Many-body observables of the 2p^6 ground multiplet (R4 cross-check).
+
+    ns: core-shell bit offset for multi-bath sectors (default NS).
 
     From the SAME diagonalization that yields the XAS spectrum:
       - d-shell S^2, S_z of the T=0 ground state (d^8 ^3A2g anchor: S^2 ~ 2);
@@ -437,6 +570,7 @@ def ground_observables(E, V, states, temperatures=(0.0,)):
 
     Returns {'E0', 'ground': {...}, 'thermal': {T_K: {...}}}.
     """
+    nso = NS if ns is None else ns
     idx = {s: n for n, s in enumerate(states)}
     maskd = (1 << ND) - 1
     ls10 = np.zeros((ND, ND), complex)
@@ -483,7 +617,7 @@ def ground_observables(E, V, states, temperatures=(0.0,)):
     nd_orb_eig = P2.T @ cnt
     conf_eig = {k: P2.T @ (nd_state == k) for k in (7, 8, 9, 10)}
 
-    ncore = np.array([bin(s >> NS).count("1") for s in states])
+    ncore = np.array([bin(s >> nso).count("1") for s in states])
     w6 = (np.abs(V[ncore == 6, :]) ** 2).sum(axis=0)
     p6 = np.where(w6 > 0.5)[0]
     g = p6[np.argmin(E[p6])]
@@ -527,8 +661,10 @@ def ground_observables(E, V, states, temperatures=(0.0,)):
     return out
 
 
-def thermal_response(E, V, states, temperatures):
+def thermal_response(E, V, states, temperatures, ns=None):
     """R5: temperature-dependent branching ratio and Van Vleck susceptibility.
+
+    ns: core-shell bit offset for multi-bath sectors (default NS).
 
     BR(T): XAS probes a Boltzmann ensemble of 2p^6-block initial states, not
     only the T=0 ground state.  Each initial state n contributes dipole
@@ -556,7 +692,8 @@ def thermal_response(E, V, states, temperatures):
     'chi_vv': float|None, 'p6_dim': int}.
     """
     KB = 8.617333262e-5
-    ncore = np.array([bin(s >> NS).count("1") for s in states])
+    nso = NS if ns is None else ns
+    ncore = np.array([bin(s >> nso).count("1") for s in states])
     p6sel = ncore == 6
     fsel = ncore == 5  # XAS final-state block
     w6 = (np.abs(V[p6sel, :]) ** 2).sum(axis=0)
@@ -569,14 +706,14 @@ def thermal_response(E, V, states, temperatures):
     Jz = np.zeros((len(states), len(states)), complex)
     for n, s in enumerate(states):
         for i in range(NC):
-            if not (s >> (NS + i)) & 1:
+            if not (s >> (nso + i)) & 1:
                 continue
             Jz[n, n] += ls6[i, i]  # diagonal part (j == i)
-            s1, g1 = _apply_c(s, NS + i)
+            s1, g1 = _apply_c(s, nso + i)
             for j in range(NC):
-                if i == j or (s >> (NS + j)) & 1 or abs(ls6[j, i]) < 1e-14:
+                if i == j or (s >> (nso + j)) & 1 or abs(ls6[j, i]) < 1e-14:
                     continue
-                s2, g2 = _apply_cdag(s1, NS + j)
+                s2, g2 = _apply_cdag(s1, nso + j)
                 Jz[idx[s2], n] += ls6[j, i] * g1 * g2
     jz_eig = np.real(np.diag(V.conj().T @ Jz @ V))
 
@@ -585,7 +722,7 @@ def thermal_response(E, V, states, temperatures):
     # selector must be the eigenbasis projection of the n_core == 5 subspace.
     w5 = (np.abs(V[fsel, :]) ** 2).sum(axis=0)
     f5 = np.where(w5 > 0.5)[0]
-    t1 = dipole_tensor()
+    t1 = dipole_tensor() if nso == NS else dipole_tensor_mb(nso)
     A = np.zeros((len(E), len(E)))
     for q in (-1, 0, 1):
         terms = [(d, p, v) for (d, p, qq), v in t1.items() if qq == q]

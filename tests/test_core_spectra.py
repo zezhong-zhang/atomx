@@ -411,3 +411,113 @@ def test_E7c_thermal_response_on_cluster():
     assert r["chi"][300.0] > 0.0
     assert r["chi_vv"] is not None and r["chi_vv"] >= 0.0
     assert 4.0 < r["mu_eff2"] < 16.0, f"mu_eff^2 = {r['mu_eff2']}"
+
+
+def _eg_mb_system(extra_poles=(), zeta_d=0.11, core_window=(6, 6)):
+    """R12 helper: eg-only cluster (t2g bathless = cluster-model limit) in a
+    hand-designed level scheme: d at -10 effective (eps input = -10 + the
+    p^6 mf, recovered by the builder's normal-ordering), eg bath low at -2,
+    plus optional extra bath poles.  N = 6 core + 12 non-core (d^8 bath^4).
+    """
+    PD = {"F0pd": 7.5, "F2pd": 8.23, "G1pd": 6.43, "G3pd": 3.65}
+    Wpd = cs.pd_coulomb(PD)
+    vmf = sum(
+        Wpd.get((20 + p, t, 20 + p, t), 0.0) - Wpd.get((20 + p, t, t, 20 + p), 0.0)
+        for t in range(10) for p in range(6))
+    eps = np.full(5, -10.0 + float(np.real(vmf)))  # -> -10 after mf subtraction
+    table = interaction_table(coulomb_cubic(slater_from_UJ(8.0, 1.0)))
+    baths = [(0, -2.0, 2.0), (3, -2.0, 2.0)] + list(extra_poles)
+    be = np.array([[e, e] for _, e, _ in baths])
+    bv = np.array([[v, v] for _, _, v in baths])
+    bo = np.array([a for a, _, _ in baths])
+    st, H = cs.build_core_sector_mb(18, eps, be, bv, bo, table, Wpd,
+                                    zeta_p=11.83, zeta_d=zeta_d,
+                                    eps_p=-100.0, core_window=core_window)
+    return st, H, cs.ND + 2 * len(baths)
+
+
+def test_E8a_mb_builder_matches_single_bath():
+    """R12 anchor: bath_orb=[0,1,2,3,4] must reproduce build_core_sector
+    elementwise (same layout, same state order)."""
+    eps = np.full(5, -10.0)
+    eb = np.full(5, 10.0)
+    Vb = np.full(5, 2.0)
+    PD = {"F0pd": 7.5, "F2pd": 8.23, "G1pd": 6.43, "G3pd": 3.65}
+    Wpd = cs.pd_coulomb(PD)
+    table = interaction_table(coulomb_cubic(slater_from_UJ(8.0, 1.0)))
+    st, H = cs.build_core_sector(24, eps, eb, Vb, table, Wpd, zeta_p=11.83,
+                                 zeta_d=0.11, eps_p=-100.0)
+    be = np.repeat(eb[:, None], 2, axis=1)
+    bv = np.repeat(Vb[:, None], 2, axis=1)
+    st2, H2 = cs.build_core_sector_mb(24, eps, be, bv, [0, 1, 2, 3, 4],
+                                      table, Wpd, zeta_p=11.83, zeta_d=0.11,
+                                      eps_p=-100.0)
+    assert st == st2
+    assert np.allclose(H, H2, atol=1e-10)
+
+
+def test_E8b_inert_pole_decoupling():
+    """R12 anchor (structural): a bath pole with V=0 is exactly decoupled:
+    the inert-empty subspace of the enlarged sector must be a perfectly
+    decoupled block, elementwise identical (up to the core-bit relabeling)
+    to the sector built without that pole.  This is the parameter-free
+    content of "the extra pole does not corrupt the low sector"."""
+    st, H, ns1 = _eg_mb_system()
+    st2, H2, ns2 = _eg_mb_system(extra_poles=[(0, 50.0, 0.0)])
+    assert ns2 == ns1 + 2
+    inert_bits = (1 << ns1) | (1 << (ns1 + 1))  # the two new bath SO
+    sel = [n for n, s in enumerate(st2) if not (s & inert_bits)]
+
+    def remap(s):  # strip inert bits; core bits ns2+i -> ns1+i
+        out = s & ((1 << ns1) - 1)
+        for i in range(6):
+            if (s >> (ns2 + i)) & 1:
+                out |= 1 << (ns1 + i)
+        return out
+
+    idx1 = {s: n for n, s in enumerate(st)}
+    perm = [idx1[remap(st2[n])] for n in sel]
+    blk = H2[np.ix_(sel, sel)]
+    assert np.abs(blk - H[np.ix_(perm, perm)]).max() < 1e-12
+    rest = [n for n in range(len(st2)) if (st2[n] & inert_bits)]
+    assert np.abs(H2[np.ix_(sel, rest)]).max() < 1e-12  # exact decoupling
+
+
+def test_E9_mb_branching_ratio_inert_pole():
+    """R12 anchor: thermal_response on a multi-bath sector (ns != NS) must
+    give a BR unchanged by an extra inert (V=0) bath pole -- exercises the
+    rebased dipole tensor and the ns-parameterized jj operator end to end.
+    The toy ground multiplet is 3-fold degenerate and eigh's intra-multiplet
+    ordering is arbitrary, so the anchor compares the Boltzmann-ensemble BR
+    at 2 K (equal weights within the degenerate manifold, ~1e-15 leakage to
+    the next multiplet 0.006 eV up), not a hand-picked member at T=0."""
+    st, H, ns1 = _eg_mb_system(core_window=(5, 6))
+    E, V = np.linalg.eigh(H)
+    r1 = cs.thermal_response(E, V, st, (2.0,), ns=ns1)
+    st2, H2, ns2 = _eg_mb_system(extra_poles=[(0, 500.0, 0.0)],
+                                core_window=(5, 6))
+    E2, V2 = np.linalg.eigh(H2)
+    r2 = cs.thermal_response(E2, V2, st2, (2.0,), ns=ns2)
+    assert abs(r1["BR"][2.0] - r2["BR"][2.0]) < 1e-6, (
+        f"BR {r1['BR'][2.0]} vs inert-pole {r2['BR'][2.0]}")
+
+
+def test_E8c_zrs_channel_direction():
+    """R12 anchor (physics direction): an EMPTY ligand pole above the d level
+    (d^9L charge-transfer excitation ~ +5 eV) hybridized with V=2 must
+    INCREASE the ground-state d^9 (ZRS ligand hole) weight relative to the
+    weakly-mixed V=0.05 reference at the same level."""
+    st, H, _ = _eg_mb_system(extra_poles=[(0, -8.0, 0.05)])
+    st2, H2, _ = _eg_mb_system(extra_poles=[(0, -8.0, 2.0)])
+    e_ref = float(np.linalg.eigvalsh(H)[0])
+    e_zrs = float(np.linalg.eigvalsh(H2)[0])
+    assert e_zrs < e_ref - 1e-3, (
+        f"ligand hybridization must lower E0: {e_ref:.6f} -> {e_zrs:.6f}")
+
+    def w9_of(states, H):
+        _, V = np.linalg.eigh(H)
+        nd = np.array([bin(s & maskd).count("1") for s in states])
+        return float((np.abs(V[:, 0]) ** 2)[nd == 9].sum())
+
+    maskd = (1 << cs.ND) - 1
+    assert w9_of(st2, H2) >= w9_of(st, H) - 1e-12
