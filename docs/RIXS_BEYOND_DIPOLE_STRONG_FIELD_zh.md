@@ -177,6 +177,21 @@ T2 二阶收敛（误差比约 4）；T3 常数 Peierls 相位是规范变换，
   payload schema；未驱动时磁振子在 154 meV；a = 1.6 时 J 硬化 +18.6 meV，与 SFC1/SFC2 一致。
   没有 atomx 时跳过这两项，用 `PYTHONPATH=/data/code/atomx/src` 跑跨仓端到端，8/8 通过；hyperx 架构测试 19/19 通过。
 
+### 8.1 有限脉冲、频谱展宽与 SHINE 工作台
+
+- hyperx `AtomxDrivenDimerRixsProvider.provide_pulsed`：泵浦取高斯包络 a(t)（强度 FWHM τ_p），X 射线探测取变换极限高斯（带宽 ΔE，Δt = 4 ln2 ħ/ΔE），
+  延迟 τ；调用 atomx `td_cluster_rixs`，输出 `rixs-response@1`，provenance 标注 `includes_incident_bandwidth`。
+  锚：无泵浦时谱线宽度等于入射带宽（5% 内），磁振子位置 154.07 meV；短探测加长泵浦时与 Floquet provider 的结果差 < 3 meV；
+  探测早于泵浦 400 fs 时与无泵浦一致（权重 1e-3，位置 0.2 meV）。
+- hyperx-shine `pumped_rixs.run_pulsed_rixs`：探测带宽直接取 SHINE 链路在单色器后测得的弹性线 FWHM（931 eV 时 16.4 meV，对应 111 fs）。
+  `run_end_to_end(response_includes_incident_bandwidth=True)` 只再卷谱仪部分 √(total² − incident²)，避免入射带宽重复计算。
+- 结果（6 GV/m、800 nm、30 fs 泵浦）：Floquet 平顶极限位移 +26.6 meV，而 111 fs 探测只测到 **+6.7 meV**（时间平均）。延迟扫描峰位在 0 fs，FWHM 约 110 fs，由探测脉宽决定。
+  带宽权衡（分析器 50 meV）：带宽 15/30/60/100/200 meV 时，位移分别为 +6/+12/+17/+21/+25 meV，位移/线宽在 **约 60 meV（30 fs）处最大，为 0.23**，即探测脉宽与泵浦匹配时最优。
+- 工作台（`examples/shine-rixs`）：新增材料"Cu²⁺ 3d⁹ dimer · optical pump"、泵浦参数输入，以及"泵浦–探测"结果页。结果页画出 E(t) 与 |e(t)|²、两种脉冲的谱、
+  谱仪记录的磁振子线（泵浦开/关）和延迟扫描。激光入射腔与时间诊断站点的"站点信号"按钮会跳转到这一页。
+- 顺带修正 hyperx `rixs._convolve_gaussian` 的已有缺陷：卷积核不经过 0 且长度为偶数，使所有谱线平移 1.2–2.4 meV。修正后 SHINE dd 色散的 argmax 估计暴露出 18.75 meV 的量化误差，
+  改用三点抛物线亚网格峰位后，回读斜率为 0.05003（真值 0.05）。
+
 ## 9. 后续增量
 
 | 编号 | 内容 | 验收锚 |
