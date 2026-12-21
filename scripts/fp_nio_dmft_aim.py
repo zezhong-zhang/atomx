@@ -1,0 +1,300 @@
+"""NiO L2,3 XAS with a DMFT hybridization bath (LDA+DMFT core-level AIM, Hariki-Winder-Kunes 2017 style).
+
+Step 1 (this file, `hyb`): rebuild the converged AFM ED-DMFT lattice (atomx afm_dmft, ABACUS PBE
+Hamiltonian, U=8 J=1, ~/data/dmft/nio_afm/afm_U8J1.pkl) and evaluate the spin- and orbital-resolved
+local hybridization Delta_{a,s}(w) of site A on the real axis, plus the PBE (Sigma=0) reference.
+Output: output/fp_xas/nio_dmft_hybridization.npz (Gamma = -Im Delta / pi relative to mu).
+
+Data are taken from the user's private run directory; only derived numbers go into docs.
+"""
+from __future__ import annotations
+
+import os
+import pickle
+import sys
+from types import SimpleNamespace
+
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "8")
+import numpy as np
+
+from atomx.embedding import abacus_hr as ah
+from atomx.embedding import afm_dmft as af
+from atomx.embedding.ed_dmft import hybridization
+
+D = os.path.expanduser("~/data/dmft/nio_afm/")
+OUT = os.path.join(os.path.dirname(__file__), "..", "output", "fp_xas")
+
+
+def lattice(nk=6):
+    HR = ah.read_csr(D + "OUT.NiO_AFMcell/data-HR-sparse_SPIN0.csr")
+    SR = ah.read_csr(D + "OUT.NiO_AFMcell/data-SR-sparse_SPIN0.csr")
+    Hl, _ = ah.lowdin_hk(HR, SR, ah.kmesh(nk))
+    return Hl
+
+
+def hyb(eta=0.05):
+    with open(D + "afm_U8J1.pkl", "rb") as fh:
+        r = pickle.load(fh)
+    Hl = lattice()
+    WA, WB = r["WA"], r["WB"]
+    sol = SimpleNamespace(sigma_inf_s=r["sigma_inf_s"], sigma_poles_s=r["sigma_poles_s"])
+    edc, mu = r["edc"], r["mu"]
+    Hloc = np.real(np.diag(np.einsum("ia,kij,jb->ab", WA.conj(), Hl, WA) / len(Hl)))
+    eps = Hloc - edc
+    om = np.arange(-25.0, 25.0, 0.02)
+    z = mu + om + 1j * eta
+    gam = np.zeros((2, 2, 5, len(om)))            # [dmft/pbe, spin, orbital, w]
+    redel = np.zeros((2, 5, len(om)))             # Re Delta (DMFT), for the static remainder
+    for s in (0, 1):
+        H, nb = af.afm_extended_hamiltonian(Hl, WA, WB, sol, s, edc)
+        E, V = np.linalg.eigh(H)
+        D_s = hybridization(E, V, WA, nb, eps, af._spin_sigma(sol, s), z)
+        gam[0, s] = -D_s.imag / np.pi
+        redel[s] = D_s.real
+    E0, V0 = np.linalg.eigh(Hl)
+    D0 = hybridization(E0, V0, WA, Hl.shape[1], Hloc, None, r["mu_pbe"] + om + 1j * eta)
+    gam[1, 0] = gam[1, 1] = -D0.imag / np.pi
+    np.savez(os.path.join(OUT, "nio_dmft_hybridization.npz"), om=om, gam=gam, redel=redel, mu=mu, edc=edc, eps=eps,
+             Hloc=Hloc, n_d=r["n_d"], moment=r["moment"])
+    dw = om[1] - om[0]
+    for lab, g in (("DMFT", gam[0]), ("PBE", gam[1])):
+        for s in (0, 1):
+            for a, nm in ((0, "eg"), (1, "t2g")):
+                occ = om < 0
+                w_o, w_u = g[s, a, occ].sum() * dw, g[s, a, ~occ & (om < 6)].sum() * dw
+                c_o = (g[s, a, occ] * om[occ]).sum() * dw / max(w_o, 1e-9)
+                print(f"{lab} s={s} {nm}: V2_occ={w_o:.2f} centre={c_o:+.2f}  V2_unocc(0..6)={w_u:.2f}")
+    return gam
+
+
+def star(main=(-9.0, -1.75), near=(-1.75, 0.5)):
+    """Two-pole star reading of the DMFT hybridization per cubic orbital and spin:
+    main = O 2p band (already represented by the Wannier ligand orbital),
+    near = the feature at the valence top that comes from the neighbouring correlated Ni sites
+    (Sigma of sites A/B inside G_loc), i.e. the DMFT nonlocal-screening channel.
+    Returns V^2 and centroid (eV, relative to mu) of each window."""
+    import json
+    d = np.load(os.path.join(OUT, "nio_dmft_hybridization.npz"))
+    om, g = d["om"], d["gam"]
+    dw = om[1] - om[0]
+    out = {"windows_eV_rel_mu": {"main": main, "near": near}, "source": "afm_U8J1 ED-DMFT (U=8, J=1), eta=0.05"}
+    for k, lab in ((0, "dmft"), (1, "pbe")):
+        res = {}
+        for wname, (lo, hi) in (("main", main), ("near", near)):
+            m = (om >= lo) & (om < hi)
+            v2 = g[k][:, :, m].sum(-1) * dw                          # (spin, orbital)
+            c = (g[k][:, :, m] * om[m]).sum(-1) * dw / np.maximum(v2, 1e-12)
+            res[wname] = {"V2": v2.tolist(), "centre": c.tolist()}
+        out[lab] = res
+    with open(os.path.join(OUT, "nio_dmft_bath.json"), "w") as fh:
+        fh.write(json.dumps(out, indent=1))
+    for lab in ("dmft", "pbe"):
+        for wname in ("main", "near"):
+            v2 = np.array(out[lab][wname]["V2"])
+            c = np.array(out[lab][wname]["centre"])
+            print(f"{lab} {wname}: eg V2 up/dn {v2[0,0]:.3f}/{v2[1,0]:.3f} c {c[0,0]:+.2f}/{c[1,0]:+.2f};"
+                  f" t2g V2 {v2[0,1]:.3f}/{v2[1,1]:.3f} c {c[0,1]:+.2f}/{c[1,1]:+.2f}")
+    return out
+
+
+
+def delta_scan(n_shell=16, deltas=(3.5, 4.79, 6.0, 7.0, 8.0, 9.0), window=None):
+    """Sensitivity (not a fit): full DMFT chain bath (spin averaged), Delta (referenced to chain
+    site 1) scanned; does any Delta keep a sharp L2 doublet?  Writes nio_dmft_delta_scan.json."""
+    import json
+
+    import fp_xas_atomx as F
+    from fp_xas_auger_widths import doublet
+
+    from atomx.embedding import ab_initio_l23 as ai
+    name = "NiO"
+    s = F.SYSTEMS[name]
+    w = F.wannier_inputs(name)
+    ini, fin = F.ion_integrals(s["ion"])
+    j = json.loads((F.OUT / "nio_delta_from_J_ULR.json").read_text())
+    kdd, kpd = F.fpb_kappas("FP-B-JU-ci", name)
+    h_L, V_dL, extra = F.dmft_chain_inputs(w, n_shell, spin=False, window=window or F.CHAIN_WINDOW)
+    out = {}
+    for d in deltas:
+        m = ai.mlft_setup(s["n_d"], w["pd_h_d"], h_L, V_dL, ini, fin, U_dd=j["U_dd"], U_pd=j["U_pd"], kappa=kdd,
+                          kappa_pd=kpd, **extra, n_d_target=float(w["pd_n_d"]), double_counting="delta",
+                          delta_target=d)
+        res, _ = F._spectrum(s["n_d"], m.initial, m.final, fin.zeta_p, with_ligands=1 + len(extra["bath_chain"]))
+        sc = F.score(name, res.omega_eV, res.spectrum)
+        try:
+            spl, rat = doublet(res.omega_eV, res.spectrum)
+        except IndexError:
+            spl, rat = None, None
+        out[f"{d:.2f}"] = dict(r=sc["pearson_r"], split=spl, ratio=rat, weights=m.weights)
+        print(f"Delta {d:5.2f}: r {sc['pearson_r']:.3f} doublet {spl} / {rat}  {m.weights}", flush=True)
+    tag = "" if window is None else "_o"
+    with open(os.path.join(OUT, f"nio_dmft_delta_scan{tag}.json"), "w") as fh:
+        fh.write(json.dumps(out, indent=1, default=float))
+    return out
+
+
+def auger_on_bath(n_scr=1, weiss=False, pv=False):
+    """Level-resolved screened-final-state Auger widths (fp_xas_auger_widths, n_scr) on
+    (a) the single-ligand FP-B-JU-ci cluster and (b) the O 2p continuum chain (ch16o);
+    no constant widths.  Predeclared: (b) must move split and ratio toward 1.01 / 0.82 relative
+    to (a) and keep r >= 0.93.  Writes nio_auger_on_bath.json."""
+    import json
+
+    import fp_xas_atomx as F
+    import fp_xas_auger_widths as A
+    import scipy.sparse.linalg as spla
+
+    from atomx.embedding import ab_initio_l23 as ai
+    A.P3_OFFSET = 400                                # keep the explicit 3p bits clear of the bath chain
+    name = "NiO"
+    s = F.SYSTEMS[name]
+    w = F.wannier_inputs(name)
+    ini, fin = F.ion_integrals(s["ion"])
+    j = json.loads((F.OUT / "nio_delta_from_J_ULR.json").read_text())
+    kdd, kpd = F.fpb_kappas("FP-B-JU-ci", name)
+    arms = {"FP-B-JU-ci": (w["pd_h_L"], w["pd_V_dL"], {}),
+            "ch16o": F.dmft_chain_inputs(w, 16, spin=False, window=(-9.0, -1.75))}
+    out = {}
+    for arm, (h_L, V_dL, extra) in arms.items():
+        m = ai.mlft_setup(s["n_d"], w["pd_h_d"], h_L, V_dL, ini, fin, U_dd=j["U_dd"], U_pd=j["U_pd"], kappa=kdd,
+                          kappa_pd=kpd, **extra, n_d_target=float(w["pd_n_d"]), double_counting="delta",
+                          delta_target=j["Delta_star_eV"])
+        if weiss:                       # PBE+U(linear response) Weiss field h = 6 J2 on the d spin
+            m.initial.spin_field = m.final.spin_field = 6 * json.loads((F.OUT / "nio_j2.json").read_text())["J2_eV"]
+        nsh = 1 + len(extra.get("bath_chain", []))
+        st_i = ai.ras_states(s["n_d"], 6, 2, nsh if nsh > 1 else True)
+        st_f = ai.ras_states(s["n_d"], 5, 2, nsh if nsh > 1 else True)
+        Hi = ai.build_block(st_i, m.initial)
+        Ei, Vi = spla.eigsh(Hi, k=12, which="SA") if Hi.shape[0] > 400 else np.linalg.eigh(Hi.toarray())
+        o = np.argsort(Ei)
+        Ei, Vi = Ei[o], Vi[:, o]
+        Gs, _ = A.relaxed_gammas_ion("Ni2+", st_f, n_scr=n_scr)
+        Hf = ai.build_block(st_f, m.final).toarray()
+        if pv == "l":               # partial-wave-resolved Re Sigma (pv_operator)
+            S_pv, _ = A.pv_operator(st_f, "Ni2+", n_scr=n_scr)
+            Hf = Hf + S_pv
+        elif pv:                    # real part of the Auger self-energy, Re Sigma_c = I_c/(2 pi) Gamma_c
+            Ic = json.loads((F.OUT / "auger_pv_factors_Ni2p.json").read_text())
+            Hf = Hf + sum(Ic[c]["I"] / (2 * np.pi) * G for c, G in Gs.items())
+        Ef, Vf = np.linalg.eigh(Hf)
+        G = np.real(np.einsum("ji,jk,ki->i", Vf.conj(), sum(Gs.values()), Vf))
+        wts = np.exp(-(Ei - Ei[0]) / (ai.KB_EV * 300.0))
+        wts /= wts.sum()
+        amp = np.zeros(len(Ef))
+        for wi, vi in zip(wts, Vi.T, strict=True):
+            if wi > 1e-4:
+                for q in (-1, 0, 1):
+                    amp += wi * np.abs(Vf.conj().T @ ai.apply_dipole(vi, st_i, st_f, q)) ** 2
+        om = np.arange(Ef[0] - Ei[0] - 8, Ef[0] - Ei[0] + 40, 0.02)
+        mu = np.zeros_like(om)
+        for a, ef, g in zip(amp, Ef, G, strict=True):
+            if a > 1e-10:
+                mu += a * (g / (2 * np.pi)) / ((om - (ef - Ei[0])) ** 2 + (g / 2) ** 2)
+        np.savez(os.path.join(OUT, f"nio_auger_on_bath_{arm}{'_weiss' if weiss else ''}{('_pv' + ('l' if pv == 'l' else '')) if pv else ''}.npz"), omega=om, mu=mu)
+        sc = F.score(name, om, mu)
+        spl, rat = A.doublet(om, mu)
+        br = amp > 1e-6 * amp.max()
+        out[arm] = dict(r=sc["pearson_r"], split=spl, ratio=rat, dims=[len(st_i), len(st_f)],
+                        Gamma_mean_bright=float(np.average(G[br], weights=amp[br])))
+        print(arm, out[arm], flush=True)
+    with open(os.path.join(OUT, "nio_auger_on_bath%s%s.json" % ("_weiss" if weiss else "", ("_pv" + ("l" if pv == "l" else "")) if pv else "")), "w") as fh:
+        fh.write(json.dumps(out, indent=1, default=float))
+    return out
+
+
+def ck_test(E_ref_eV=(4.0, 8.0, 14.0), x_exc=None):
+    """L2-L3M45 Coster-Kronig, level and energy resolved, on the single-ligand FP-B-JU-ci cluster
+    (+ Weiss field + screened Auger widths).  A = sum V[p; 2p, 3d] c+_p c_3d c_2p (direct and exchange
+    via ordered pairs (2p,3d), (3d,2p)); final 2p5 d8 states from the core-hole block; channel open
+    when E_kin = (E_i - E_L3,0) - x_b - (E_f - E_f,0) > 0, x_b = |x| of the Z+1 threshold exciton
+    below the CBM (nio_band_widths.json).  R from the 2p5 3d8 (charge 3) ion at E_ref (sensitivity).
+    Predeclared: ratio toward 0.82 by >= 0.05, split within 0.1 eV of 1.02, r >= 0.93."""
+    import json
+
+    import fp_xas_atomx as F
+    import fp_xas_auger_widths as A
+    import scipy.sparse as sps
+
+    from atomx.embedding import ab_initio_l23 as ai
+    HA = A.HA
+    name = "NiO"
+    s = F.SYSTEMS[name]
+    w = F.wannier_inputs(name)
+    ini, fin = F.ion_integrals(s["ion"])
+    j = json.loads((F.OUT / "nio_delta_from_J_ULR.json").read_text())
+    kdd, kpd = F.fpb_kappas("FP-B-JU-ci", name)
+    if x_exc is None:
+        x_exc = abs(json.loads((F.OUT / "nio_band_widths.json").read_text())["zplus1"]["x_eV"])
+    m = ai.mlft_setup(s["n_d"], w["pd_h_d"], w["pd_h_L"], w["pd_V_dL"], ini, fin, U_dd=j["U_dd"], U_pd=j["U_pd"],
+                      kappa=kdd, kappa_pd=kpd, n_d_target=float(w["pd_n_d"]), double_counting="delta",
+                      delta_target=j["Delta_star_eV"])
+    m.initial.spin_field = m.final.spin_field = 6 * json.loads((F.OUT / "nio_j2.json").read_text())["J2_eV"]
+    st_i = ai.ras_states(s["n_d"], 6, 2, True)
+    st_f = ai.ras_states(s["n_d"], 5, 2, True)
+    st_c = ai.ras_states(s["n_d"] - 1, 5, 2, True)          # CK final: 2p5, one d electron less
+    Ei, Vi = np.linalg.eigh(ai.build_block(st_i, m.initial).toarray())
+    Ef, Vf = np.linalg.eigh(ai.build_block(st_f, m.final).toarray())
+    Ec, Vc = np.linalg.eigh(ai.build_block(st_c, m.final).toarray())
+    Gs, _ = A.relaxed_gammas_ion("Ni2+", st_f, n_scr=1)
+    G_aug = np.real(np.einsum("ji,jk,ki->i", Vf.conj(), sum(Gs.values()), Vf))
+    wts = np.exp(-(Ei - Ei[0]) / (ai.KB_EV * 300.0))
+    wts /= wts.sum()
+    amp = np.zeros(len(Ef))
+    for wi, vi in zip(wts, Vi.T, strict=True):
+        if wi > 1e-4:
+            for q in (-1, 0, 1):
+                amp += wi * np.abs(Vf.conj().T @ ai.apply_dipole(vi, st_i, st_f, q)) ** 2
+    br = np.where(amp > 1e-6 * amp.max())[0]
+    E_L3_0 = Ef[br[0]]
+    Z, cfg0, q, nd = A.ION_CONFIGS["Ni2+"]
+    at = A.atomic_setup(120, 60.0, Z, "1s2 2s2 2p5 3s2 3p6 3d8", q + 1)
+    cidx = {d: n for n, d in enumerate(st_c)}
+    out = {"x_b_eV": x_exc}
+
+    def spectrum(G):
+        om = np.arange(Ef[0] - Ei[0] - 8, Ef[0] - Ei[0] + 40, 0.02)
+        mu = np.zeros_like(om)
+        for a, ef, g in zip(amp, Ef, G, strict=True):
+            if a > 1e-10:
+                mu += a * (g / (2 * np.pi)) / ((om - (ef - Ei[0])) ** 2 + (g / 2) ** 2)
+        sc = F.score(name, om, mu)
+        try:
+            spl, rat = A.doublet(om, mu)
+        except IndexError:
+            spl, rat = None, None
+        return dict(r=sc["pearson_r"], split=spl, ratio=rat)
+
+    out["no_CK"] = spectrum(G_aug)
+    print("no CK", out["no_CK"], flush=True)
+    for Eref in E_ref_eV:
+        pairs = [("2p", "3d"), ("3d", "2p")]
+        R = {AB: A.channel_integrals(at, *AB, final_state_orbitals=True, E_kin=Eref / HA)[0] for AB in pairs}
+        # drop the direct k=0 monopole (2p->2p scalar): it cannot move the 2p hole (not CK); it is
+        # the excited 3d electron autoionising into the band, treated by the band-width model
+        R[("2p", "3d")] = {lk: v for lk, v in R[("2p", "3d")].items() if lk[1] != 0}
+        mats, dets = A.amplitude_channel(R, pairs, list(st_f))
+        P = sps.csr_matrix((np.ones(len(dets)), ([cidx[d] for d in dets], range(len(dets)))),
+                           shape=(len(st_c), len(dets)))
+        Ekin = (Ef[:, None] - E_L3_0) - x_exc - (Ec[None, :] - Ec[0])          # (initial level, CK final)
+        open_ = Ekin > 0
+        Gck = np.zeros(len(Ef))
+        for Am in mats:
+            M = Vc.conj().T @ (P @ Am).toarray() @ Vf                          # (CK final, level)
+            Gck += np.sum(np.abs(M.T) ** 2 * open_, axis=1)
+        Gck *= 2 * np.pi * HA
+        isl2 = (Ef - E_L3_0) > 10.0
+        res = spectrum(G_aug + Gck)
+        res.update(Gck_L2_mean=float(np.average(Gck[br][isl2[br]], weights=amp[br][isl2[br]])),
+                   Gck_L3_mean=float(np.average(Gck[br][~isl2[br]], weights=amp[br][~isl2[br]])),
+                   Gck_L2_range=[float(Gck[br][isl2[br]].min()), float(Gck[br][isl2[br]].max())])
+        out[f"E_ref={Eref}"] = res
+        print("CK E_ref", Eref, res, flush=True)
+    with open(os.path.join(OUT, "nio_coster_kronig.json"), "w") as fh:
+        fh.write(json.dumps(out, indent=1, default=float))
+    return out
+
+
+if __name__ == "__main__":
+    {"hyb": hyb, "star": star, "scan": delta_scan, "auger": auger_on_bath, "auger_weiss": lambda: auger_on_bath(weiss=True),
+     "auger_weiss_pv": lambda: auger_on_bath(weiss=True, pv=True), "ck": ck_test,
+     "auger_weiss_pvl": lambda: auger_on_bath(weiss=True, pv="l")}[sys.argv[1] if len(sys.argv) > 1 else "hyb"]()
