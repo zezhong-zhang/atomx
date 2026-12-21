@@ -25,6 +25,15 @@ import numpy as np
 # ABACUS LCAO d-orbital order (real cubic harmonics)
 ABACUS_D_ORDER = ("dz2", "dxz", "dyz", "dx2y2", "dxy")
 
+# ABACUS real harmonics vs the atomx cubic basis (cubic_to_spherical_5): same
+# order, but ABACUS's dxy carries the opposite sign.  Invisible for a diagonal
+# (cubic-frame) d block, it flips every off-diagonal element involving dxy and
+# so scrambles low-symmetry / rotated-frame crystal fields.  Determined
+# empirically: with this sign the ABACUS d-band crystal fields of rutile TiO2,
+# alpha-Fe2O3 and CuO (cell frames) match the angular-overlap matrix of the
+# actual ligand geometry (corr 0.99/0.998/0.90); without it 0.26/0.18/0.75.
+ABACUS_TO_CUBIC_SIGN = np.array([1.0, 1.0, 1.0, 1.0, -1.0])
+
 
 def cubic_to_spherical_5() -> np.ndarray:
     """T: rows = cubic harmonics (ABACUS order), cols = |m=-2..2> spherical."""
@@ -45,6 +54,8 @@ def abacus_dblock_to_spherical(h_dblock: np.ndarray) -> np.ndarray:
     if H.shape != (5, 5):
         raise ValueError("d-block must be 5x5")
     T = cubic_to_spherical_5()
+    sg = ABACUS_TO_CUBIC_SIGN
+    H = sg[:, None] * H * sg[None, :]          # ABACUS real harmonics -> atomx cubic
     # h_sph[m, m'] = sum_{a,b} T*[a, m] h[a, b] T[b, m']
     return T.conj().T @ H @ T
 

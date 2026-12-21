@@ -48,9 +48,30 @@ NC = 6  # 2p core spin-orbitals
 NT = NS + NC  # 26
 
 
+KB = 8.617333262e-5  # eV/K
+
+
 def core_index(m: int, s: int) -> int:
     """2p spin-orbital index: m in {-1,0,1} -> NS + (m+1) + 3*s."""
     return NS + (m + 1) + 3 * s
+
+
+def core_soc_matrix(zeta_p: float) -> np.ndarray:
+    """2p spin-orbit matrix in the CORE bit order (m+1) + 3*s.
+
+    impurity._soc_matrix orders spin-orbitals as 2*(m+l)+s (spin interleaved);
+    the core shell here is laid out in spin blocks (core_index).  Using the
+    former directly scrambled the 2p l.s operator: same eigenvalues (so line
+    positions and the d^0 BR=2 sum rule still passed) but wrong j character,
+    hence wrong L3/L2 intensities whenever the d shell is partly filled
+    (single eg hole: BR 0.50 instead of 2/3; anchor C6).
+    """
+    soc = _soc_matrix(zeta_p, l=1)
+    P = np.zeros((NC, NC))
+    for m in (-1, 0, 1):
+        for s in (0, 1):
+            P[core_index(m, s) - NS, 2 * (m + 1) + s] = 1.0
+    return P @ soc @ P.T
 
 
 # ---------------------------------------------------------------- angular
@@ -142,8 +163,13 @@ def pd_coulomb(pd: dict):
             continue
         for mp1 in range(-1, 2):
             for mp3 in range(-1, 2):
-                for q in range(-k, k + 1):
-                    cp = np.conj(gs(1, k, mp3, mp1))  # nonzero only for q = mp3-mp1
+                # q conservation: the p leg carries q = mp3 - mp1, and the d leg
+                # must carry the SAME q (md_a - md_b = mp3 - mp1, i.e. total m
+                # conserved).  Looping q freely here made H non-Hermitian
+                # (|H - H^+| ~ 0.7 F2pd; anchor C7).
+                q = mp3 - mp1
+                if abs(q) <= k:
+                    cp = np.conj(gs(1, k, mp3, mp1))
                     if abs(cp) < 1e-14:
                         continue
                     for a in range(5):
@@ -179,11 +205,16 @@ def pd_coulomb(pd: dict):
                             amp = G * np.conj(T[b, mb + 2] * gb) * ta
                             if abs(amp) < 1e-14:
                                 continue
+                            # c+_{p1 s} c+_{d_a t} c_{p3 t} c_{d_b s}: the electron
+                            # d_b -> p1 keeps spin s, the electron p3 -> d_a keeps
+                            # spin t, and s, t are INDEPENDENT.  Restricting to
+                            # s == t dropped the spin-exchange processes that split
+                            # singlet from triplet p^5 d^(n+1) multiplets (anchor C10:
+                            # agreement with an independent Wigner-3j build).
                             for s in (0, 1):
-                                # exchange acts only between same-spin electrons
-                                t = s
-                                key = (core_index(mp1, s), 2 * a + t, 2 * b + t, core_index(mp3, s))
-                                W[key] = W.get(key, 0.0) + amp
+                                for t in (0, 1):
+                                    key = (core_index(mp1, s), 2 * a + t, 2 * b + s, core_index(mp3, t))
+                                    W[key] = W.get(key, 0.0) + amp
     return W
 
 
@@ -197,9 +228,29 @@ def dipole_tensor():
             if abs(q) > 1:
                 continue
             v = np.conj(D_mix[(1, mp, md, mp - md)])
-            for s in (0, 1):
-                t[(2 * (md + 2) + s, core_index(mp, s), q)] = v
+            _add_cubic(t, md, mp, q, v)
     return t
+
+
+def _add_cubic(t, md, mp, q, v):
+    """Accumulate a spherical amplitude <d md|O_q|p mp> onto the CUBIC d bits.
+
+    d bits are 2a+s with a in cubic order (module docstring).  This module's
+    cubic convention (pd_coulomb's Dd and the d SOC, both T O T^+) is
+    <d_a| = sum_m T[a, m] <m| (T = cubic_to_spherical_5), so the operator
+    c+_{d_a} c_p carries sum_m T[a, m] <m|O_q|p mp>.  Using conj(T) here would
+    flip the sign of L relative to S for the d shell (zeta_d -> -zeta_d in
+    effect; anchor C9, one-hole d9 BR).  Writing the spherical index md
+    straight onto bit 2*(md+2)+s sent z-polarised light into dx2-y2 instead
+    of dz2 (anchor C8)."""
+    T = cubic_to_spherical_5()
+    for a in range(5):
+        c = T[a, md + 2]
+        if abs(c) < 1e-14:
+            continue
+        for s in (0, 1):
+            key = (2 * a + s, core_index(mp, s), q)
+            t[key] = t.get(key, 0.0) + c * v
 
 
 def multipole_tensor(L, radial=1.0):
@@ -232,8 +283,7 @@ def multipole_tensor(L, radial=1.0):
             v = D_mix.get((L, mp, md, mp - md))
             if v is None or abs(v) < 1e-14:
                 continue
-            for s in (0, 1):
-                t[(2 * (md + 2) + s, core_index(mp, s), q)] = radial * np.conj(v)
+            _add_cubic(t, md, mp, q, radial * np.conj(v))
     return t
 
 
@@ -304,7 +354,7 @@ def build_core_sector(N, eps_d, eb, Vb, table_dd, Wpd, zeta_p=0.0, zeta_d=0.0,
     ]
     idx = {s: n for n, s in enumerate(states)}
     H = np.zeros((len(states), len(states)), complex)
-    soc_p = _soc_matrix(zeta_p, l=1)
+    soc_p = core_soc_matrix(zeta_p)
     if zeta_d:
         # d bits are CUBIC orbitals (2a+s) while _soc_matrix is built in the
         # spherical (m,s) order: rotate into the cubic basis, otherwise the
@@ -316,11 +366,10 @@ def build_core_sector(N, eps_d, eb, Vb, table_dd, Wpd, zeta_p=0.0, zeta_d=0.0,
     else:
         soc_d = None
     maskd = (1 << ND) - 1
-    maskb = (1 << NS) - 1
     terms = [(i, j, k, l, v) for (i, j, k, l), v in Wpd.items() if abs(v) > 1e-12]
     for n, s in enumerate(states):
         d, rest = s & maskd, s >> ND
-        b, c6 = rest & maskb, s >> NS
+        c6 = s >> NS
         H[n, n] += eps_p * bin(c6).count("1")
         for a in range(5):
             for sp in (0, 1):
@@ -387,7 +436,8 @@ def build_core_sector(N, eps_d, eb, Vb, table_dd, Wpd, zeta_p=0.0, zeta_d=0.0,
 
 def build_core_sector_mb(N, eps_d, bath_eps, bath_V, bath_orb, table_dd, Wpd,
                          zeta_p=0.0, zeta_d=0.0, eps_p=0.0,
-                         core_window=(5, 6), subtract_core_mf=True):
+                         core_window=(5, 6), subtract_core_mf=True,
+                         h_d=None):
     """Multi-bath XAS sector (R12): an arbitrary list of bath poles.
 
     bath_eps / bath_V: (M, 2) on-site energies / hybridizations of the M
@@ -399,6 +449,12 @@ def build_core_sector_mb(N, eps_d, bath_eps, bath_V, bath_orb, table_dd, Wpd,
 
     The single-bath layout is the special case bath_orb = [0,1,2,3,4]
     (anchor E8a: identical Hamiltonian to build_core_sector).
+
+    h_d: optional 5x5 Hermitian one-body d matrix in the cubic basis
+    (dz2, dxz, dyz, dx2y2, dxy; the abacus_cf / cubic_to_spherical_5
+    convention), added spin-diagonally on top of eps_d.  This carries a
+    general low-symmetry crystal field (e.g. the DFT d-block from
+    abacus_cf), including off-diagonal elements that eps_d cannot.
     """
     eps_d = _spin2(eps_d)
     bath_eps = np.asarray(bath_eps, dtype=float).reshape(-1, 2)
@@ -428,19 +484,24 @@ def build_core_sector_mb(N, eps_d, bath_eps, bath_V, bath_orb, table_dd, Wpd,
     ]
     idx = {s: n for n, s in enumerate(states)}
     H = np.zeros((len(states), len(states)), complex)
-    soc_p = _soc_matrix(zeta_p, l=1)
+    soc_p = core_soc_matrix(zeta_p)
     if zeta_d:
         T5 = cubic_to_spherical_5()
         U2 = np.kron(T5, np.eye(2))
         soc_d = U2 @ _soc_matrix(zeta_d, l=2) @ U2.conj().T
     else:
         soc_d = None
+    if h_d is not None:
+        h_d = np.asarray(h_d, dtype=complex)
+        if h_d.shape != (5, 5) or not np.allclose(h_d, h_d.conj().T, atol=1e-10):
+            raise ValueError("h_d must be a 5x5 Hermitian matrix (cubic basis)")
+        hd2 = np.kron(h_d, np.eye(2))  # spin-orbital index 2a+s
+        soc_d = hd2 if soc_d is None else soc_d + hd2
     maskd = (1 << ND) - 1
-    maskb = (1 << ns) - 1
     terms = [(i, j, k, l, v) for (i, j, k, l), v in Wpd.items() if abs(v) > 1e-12]
     for n, s in enumerate(states):
         d, rest = s & maskd, s >> ND
-        b, c6 = rest & maskb, s >> ns
+        c6 = s >> ns
         H[n, n] += eps_p * bin(c6).count("1")
         for a in range(5):
             for sp in (0, 1):
@@ -470,6 +531,9 @@ def build_core_sector_mb(N, eps_d, bath_eps, bath_V, bath_orb, table_dd, Wpd,
             for i in range(ND):
                 if not ((s >> i) & 1):
                     continue
+                # diagonal one-body term (zero for SOC in the cubic basis,
+                # nonzero for a general h_d crystal field)
+                H[n, n] += soc_d[i, i]
                 for j in range(ND):
                     if i == j or ((s >> j) & 1):
                         continue
@@ -701,7 +765,7 @@ def thermal_response(E, V, states, temperatures, ns=None):
     E6 = E[p6]
 
     # --- core-hole jj operator (WITH the diagonal one-body term) ---
-    ls6 = _soc_matrix(1.0, l=1)
+    ls6 = core_soc_matrix(1.0)  # core bit order (C6)
     idx = {s: n for n, s in enumerate(states)}
     Jz = np.zeros((len(states), len(states)), complex)
     for n, s in enumerate(states):
@@ -734,7 +798,6 @@ def thermal_response(E, V, states, temperatures, ns=None):
     I2 = Af[~l3f].sum(axis=0)
 
     # --- M = 2 S_z(d) in the eigenbasis, restricted to the p^6 block ---
-    maskd = (1 << ND) - 1
     sz_state = np.zeros(len(states))
     for n, s in enumerate(states):
         for a in range(5):
@@ -793,6 +856,71 @@ def xas_sticks(E, V, states, t_dip, q=0):
     return w, O[:, g]
 
 
+def _popcount(x):
+    return np.bitwise_count(np.asarray(x, dtype=np.int64)).astype(np.int64)
+
+
+def _one_body_sparse(src_states, dst_states, op_terms):
+    """<dst|sum t c^+_i c_j|src> as a CSR matrix (vectorised bit arithmetic)."""
+    import scipy.sparse as sp
+
+    src = np.asarray(src_states, dtype=np.int64)
+    idx = {int(s): n for n, s in enumerate(dst_states)}
+    rows, cols, vals = [], [], []
+    for i, j, t in op_terms:
+        ok = (((src >> j) & 1) == 1) & ((((src ^ (1 << j)) >> i) & 1) == 0)
+        s = src[ok]
+        s1 = s ^ (1 << j)
+        s2 = s1 | (1 << i)
+        sgn = (-1.0) ** (_popcount(s & ((1 << j) - 1)) + _popcount(s1 & ((1 << i) - 1)))
+        r = np.fromiter((idx.get(int(x), -1) for x in s2), dtype=np.int64, count=len(s2))
+        k = r >= 0
+        rows.append(r[k])
+        cols.append(np.nonzero(ok)[0][k])
+        vals.append(t * sgn[k])
+    if not rows:
+        return sp.csr_matrix((len(dst_states), len(src)), dtype=complex)
+    return sp.csr_matrix((np.concatenate(vals).astype(complex),
+                          (np.concatenate(rows), np.concatenate(cols))),
+                         shape=(len(dst_states), len(src)))
+
+
+def xas_sticks_blocked(H, states, t_dip, ns=None, temperature=0.0,
+                       weight_min=1e-4, qs=(-1, 0, 1)):
+    """Fast thermal XAS sticks for a core sector built with core_window=(5, 6).
+
+    Same physics as diagonalising the joint (5, 6) sector and calling
+    _one_body_matrix, but H conserves the number of core holes, so the
+    2p^6 and 2p^5 blocks are diagonalised separately and the dipole operator
+    is applied as a sparse matrix to all thermally populated ground states
+    at once (~50x faster for 3d^5).
+
+    Returns (w, amps, n_ground): energies E_f - E_g and Boltzmann-weighted
+    |<f|T_q|g>|^2 summed over qs (one stick per (q, g, f)).
+    """
+    nso = NS if ns is None else ns
+    st = np.asarray(states, dtype=np.int64)
+    nc = _popcount(st >> nso)
+    i6 = np.nonzero(nc == 6)[0]
+    i5 = np.nonzero(nc == 5)[0]
+    E6, V6 = np.linalg.eigh(H[np.ix_(i6, i6)])
+    E5, V5 = np.linalg.eigh(H[np.ix_(i5, i5)])
+    if temperature > 0:
+        w = np.exp(-(E6 - E6.min()) / (KB * temperature))
+    else:
+        w = (E6 - E6.min() < 1e-8).astype(float)
+    w /= w.sum()
+    g = np.nonzero(w > weight_min)[0]
+    ws, am = [], []
+    for q in qs:
+        terms = [(d, p, v) for (d, p, qq), v in t_dip.items() if qq == q]
+        D = _one_body_sparse(st[i6], st[i5], terms)
+        A = V5.conj().T @ (D @ V6[:, g])
+        ws.append((E5[:, None] - E6[g][None, :]).ravel())
+        am.append((w[g][None, :] * np.abs(A) ** 2).ravel())
+    return np.concatenate(ws), np.concatenate(am), int(len(g))
+
+
 def rixs(E, V, states, t_dip, omega_in, q_in=0, q_out=0, gamma=0.3):
     """Kramers-Heisenberg RIXS at incident energy omega_in.
 
@@ -818,6 +946,6 @@ def lorentz(w, amps, eta=0.3, grid=None):
         hi = w.max() + 5 * eta if len(w) else 1.0
         grid = np.linspace(lo, hi, 4000)
     y = np.zeros_like(grid)
-    for wi, ai in zip(w, a):
+    for wi, ai in zip(w, a, strict=True):
         y += abs(ai) ** 2 * eta / ((grid - wi) ** 2 + eta**2) / np.pi
     return grid, y
