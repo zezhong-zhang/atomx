@@ -2,6 +2,8 @@
 
 A1  zeta_p = 0: the 2p6 + 2p5 blocks reproduce every eigenvalue of the validated
     core_spectra.build_core_sector (d8 + full ligand shell, same eps/V/Slater/p-d).
+A1b with 2p SOC and p-d Coulomb: both core blocks and the isotropic XAS per degenerate
+    final-state group agree with core_spectra (EDRIXS-validated conventions, f58a2457).
 A2  the 2p spin-orbit matrix commutes with J_z in the core bit order and has
     eigenvalues {-zeta (x2), +zeta/2 (x4)}.
 A3  d9 + closed 2p5 3d10 final shell: two lines, 1.5 zeta_p apart, intensity 2:1.
@@ -32,8 +34,8 @@ def _blocks(zeta_p, pd=PD):
 
 
 def test_A1_matches_core_spectra_without_core_terms():
-    """Valence part (CF, ligands, hybridisation, d-d, d SOC) against core_spectra; the core
-    terms are excluded because core_spectra's p-d tensor is non-Hermitian (see A7)."""
+    """Valence part (CF, ligands, hybridisation, d-d, d SOC) against core_spectra; A1b adds
+    the core terms (2p SOC, p-d Coulomb)."""
     table = interaction_table(coulomb_cubic(SL))
     st, H = cs.build_core_sector(18 + 6, EPS, EB, VB, table, {}, zeta_p=0.0, zeta_d=0.08,
                                  eps_p=-100.0, core_window=(5, 6), subtract_core_mf=False)
@@ -41,6 +43,41 @@ def test_A1_matches_core_spectra_without_core_terms():
     mine = np.sort(_blocks(0.0, pd=None))
     assert len(mine) == len(ref)
     assert np.max(np.abs(mine - ref)) < 1e-9
+
+
+def test_A1b_matches_core_spectra_with_core_terms():
+    """Full L2,3 multiplet (2p SOC + p-d Coulomb) against core_spectra, whose angular
+    conventions were validated against EDRIXS in f58a2457: every eigenvalue of both core
+    blocks and the isotropic XAS intensity of each degenerate final-state group agree."""
+    table = interaction_table(coulomb_cubic(SL))
+    st, H = cs.build_core_sector(18 + 6, EPS, EB, VB, table, cs.pd_coulomb(PD), zeta_p=11.5, zeta_d=0.08,
+                                 eps_p=-100.0, core_window=(5, 6), subtract_core_mf=False)
+    assert np.max(np.abs(H - H.conj().T)) < 1e-12
+    par = ai.BlockParameters(h_d=np.diag(EPS), F0dd=SL["F0"], F2dd=SL["F2"], F4dd=SL["F4"], zeta_d=0.08,
+                             h_L=np.diag(EB), V_dL=np.diag(VB), eps_p=-100.0, zeta_p=11.5, pd=PD)
+    st6, st5 = ai.ras_states(8, 6, 2, True), ai.ras_states(8, 5, 2, True)
+    H6, H5 = ai.build_block(st6, par).toarray(), ai.build_block(st5, par).toarray()
+    nc = cs._popcount(np.asarray(st, dtype=np.int64) >> cs.NS)
+    for ncore, Ha in ((6, H6), (5, H5)):
+        idx = np.nonzero(nc == ncore)[0]
+        ref = np.sort(np.linalg.eigvalsh(H[np.ix_(idx, idx)]))
+        assert np.max(np.abs(np.sort(np.linalg.eigvalsh(Ha)) - ref)) < 1e-9
+
+    w_c, a_c, _ = cs.xas_sticks_blocked(H, st, cs.dipole_tensor(), temperature=0.0)
+    E6, V6 = np.linalg.eigh(H6)
+    E5, V5 = np.linalg.eigh(H5)
+    assert E6[1] - E6[0] > 1e-6                        # non-degenerate d8 ground state
+    w_a = np.concatenate([E5 - E6[0]] * 3)
+    a_a = np.concatenate([np.abs(V5.conj().T @ ai.apply_dipole(V6[:, 0], st6, st5, q)) ** 2 for q in (-1, 0, 1)])
+
+    def grouped(w, a):
+        levels = np.unique(np.round(w, 6))
+        return levels, np.array([a[np.abs(w - e) < 1e-5].sum() for e in levels])
+
+    lc, ic = grouped(w_c, a_c)
+    la, ia = grouped(w_a, a_a)
+    assert np.array_equal(lc, la)
+    assert np.max(np.abs(ic - ia)) < 1e-10
 
 
 def test_A2_core_soc_commutes_with_jz():

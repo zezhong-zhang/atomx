@@ -24,8 +24,8 @@
 | `embedding/wannier_l23.py` | ABACUS LCAO H(R)/S(R) → Löwdin → 一次性投影 Wannier（d-only 或 p–d）→ 簇单体参数：Haverkort 2012 对称配体轨道 V = U S W⁺ |
 | `scripts/fp_xas_*.py` | 原子积分、ABACUS PBE、FEFF/OCEAN 基线、打分、U 敏感性 |
 
-**角动量代数**全部由 Wigner 3j 在同一相位约定下构造。精确锚点见 `tests/test_ab_initio_l23.py`（8/8 通过）：
-- 不含芯项时与 `core_spectra.build_core_sector` 的本征值一致到 1e-9；
+**角动量代数**全部由 Wigner 3j 在同一相位约定下构造。精确锚点见 `tests/test_ab_initio_l23.py`（12/12 通过）：
+- 不含芯项时与 `core_spectra.build_core_sector` 的本征值一致到 1e-9（A1）；含 2p SOC 与 p–d 库仑项时，两个芯块本征值和按简并组的 XAS 强度也一致（A1b）；
 - 2p SOC 与 J_z 对易；
 - d9 双线间距 1.5ζ、强度比 2:1；
 - 偶极求和规则正比于空穴数（d5 : d8 : d9 = 5 : 2 : 1）；
@@ -50,6 +50,7 @@
 2. **发现并修复的 bug**：
    - 2p₁/₂ 的 κ 应为 +1。沿用的旧配方 `~/data/dmft/spectra/df_integrals.py` 把 (2,−1)（即 2s₁/₂）当作 2p₁/₂，使 p–d 积分混入 2s–3d 成分，F2pd 偏大约 6%。该文件中"与 Cowan 吻合"的结论因此作废。
    - `core_spectra.pd_coulomb`（他人在做的文件，未改动）的 p–d 张量**不厄米**：F2 分量 |W − W⁺| 达 0.34·F2，原因是两个 Gaunt 因子的 q 不守恒。本模块自建了张量，并有锚点 A7 守护。
+   - 更正（2026-12-21）：`f58a2457` 修复了 `core_spectra` 的角向约定（直接项 q = mp3 − mp1、偶极张量、芯层 SOC 次序、p–d 交换自旋），并对 EDRIXS 验证。修复后两个独立实现在含芯项的完整 L2,3 多重态上一致：d⁷/d⁸/d⁹（d-only 与 d⁸+配体）两个芯块全部本征值差 ≤ 4e-12 eV，按简并组求和的各向同性 XAS 强度相对差 ≤ 1e-13。锚点 A1b 固化了这一检验。本模块的打分一直用自建张量，因此不受该错误影响。
 
 3. **Wannier 参数与 Haverkort 2012（NiO，LDA）交叉验证**：
 
@@ -639,4 +640,4 @@ TDDFT+U 给出 NiO 在强场下 U 降低（Tancogne-Dejean, Sentef, Rubio, PRL 1
 2. 用 cRPA 第一性计算 U（替换文献拟合值）。这也是 J₂ 和 MLFT 双计数的共同瓶颈：半局域 DFT 的 Δ 偏小。
 3. 把 Breit + ΔSCF 推广到 F²pd/G¹pd 的屏蔽（κ 的第一性来源）。
 4. ~~RIXS~~：已完成（第 5 节）。下一步加入入射/出射偏振几何，以及 Ni–Ni 超交换（双中心簇），用于自旋翻转。
-5. 修复 `core_spectra.pd_coulomb`，需与该文件的维护会话协调。
+5. ~~修复 `core_spectra.pd_coulomb`~~：已由 `f58a2457` 修复，与本模块的交叉检验见第 3 节第 2 点和锚点 A1b。
