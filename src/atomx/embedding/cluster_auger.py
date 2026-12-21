@@ -20,6 +20,9 @@ Moved from ``scripts/fp_xas_auger_widths.py`` (FP-XAS L2,3 campaign, docs/FP_XAS
 
 from __future__ import annotations
 
+import functools
+import os
+
 import numpy as np
 import scipy.sparse as sp
 
@@ -30,6 +33,7 @@ from atomx.methods.dirac_fock import DiracFock
 from atomx.types import NuclearModel
 
 HA = 27.211386245988
+NC_MAX_BIT = 26              # last 2p core bit of the ab_initio_l23 layout (+1)
 
 # ---------------------------------------------------------------------------------------------
 # All L-MM channels: M45M45, M23M45 (direct + exchange through ordered pairs) and M23M23.  The
@@ -66,7 +70,25 @@ def atomic_setup(ns=120, r_max=60.0, Z=28, config="1s2 2s2 2p5 3s2 3p6 3d9", cha
         eps[name] = sum(w * e[lab[k]] for k, w in kw) / W
     for n in (1, 2, 3):
         orb[f"{n}s"] = ev[(n, -1)]
-    return dict(gr=gr, rho=rho, orb=orb, eps=eps, t_max=float(bsp["t"][-1]), Y0=yk_on_grid, Z=float(Z))
+    return dict(gr=gr, rho=rho, orb=orb, eps=eps, t_max=float(bsp["t"][-1]), Y0=yk_on_grid, Z=float(Z),
+                E_total=float(res.total_energy))
+
+
+def _setup_job(args):
+    return atomic_setup(*args)
+
+
+def _map_setups(jobs, workers):
+    """Independent Dirac-Fock SCFs (one per configuration) in a process pool."""
+    if workers is None:
+        workers = min(len(jobs), max(1, (os.cpu_count() or 1) // 4))
+    if workers <= 1 or len(jobs) <= 1:
+        return [atomic_setup(*j) for j in jobs]
+    import concurrent.futures as cf
+    import multiprocessing as mp
+
+    with cf.ProcessPoolExecutor(max_workers=workers, mp_context=mp.get_context("spawn")) as ex:
+        return list(ex.map(_setup_job, jobs))
 
 
 def channel_integrals(at, A, B, orthogonalise=True, final_state_orbitals=False, E_kin=None):
@@ -125,111 +147,105 @@ def _orbitals(shell):
     return [(P3_OFFSET + 2 * (m + 1) + s, 1, np.eye(3)[m + 1], s) for m in (-1, 0, 1) for s in (0, 1)]
 
 
-def amplitude_channel(R, pairs, st_f):
-    """Like gamma_channel, but returns the amplitude matrices (one per continuum l, m, s) and
-    the final-determinant list, for energy-resolved (non-closure) widths."""
-    idx, mats = {}, []
+@functools.lru_cache(maxsize=256)
+def _angular(A: str, B: str, l: int, ks: tuple, p3: int):
+    """Angular coefficients of the ordered pair (A, B) for continuum l: list of
+    (m, s, bit_a, bit_b, pbit, {k: c}) with v = sum_k R^k_l c.  Cached (depends on P3_OFFSET)."""
+    oa, ob = _orbitals(A), _orbitals(B)
+    lA, lB = LQ[A], LQ[B]
+    out = []
+    for m in range(-l, l + 1):
+        for s in (0, 1):
+            for mpv in (-1, 0, 1):
+                for sp_ in (0, 1):
+                    pbit = core_index(mpv, sp_)
+                    for bit_a, _, ca, sa in oa:
+                        if sa != sp_:
+                            continue
+                        for bit_b, _, cb, sb in ob:
+                            if sb != s or bit_a == bit_b:
+                                continue
+                            coef = {}
+                            for k in ks:
+                                c = 0.0
+                                for i1, m1 in enumerate(range(-lA, lA + 1)):
+                                    if ca[i1] == 0:
+                                        continue
+                                    m2 = mpv + m - m1
+                                    if abs(m2) > lB or cb[m2 + lB] == 0:
+                                        continue
+                                    c += ai.gaunt(1, mpv, k, lA, m1) * ai.gaunt(l, m, k, lB, m2) * ca[i1] * cb[m2 + lB]
+                                if c != 0.0:
+                                    coef[k] = c
+                            if coef:
+                                out.append((m, s, bit_a, bit_b, pbit, coef))
+    return out
+
+
+def _terms(R, pairs):
+    """All (lms, bit_a, bit_b, pbit, v) of A_lms = sum V[p; a, b] c+_p c_b c_a (ordered pairs)."""
     ls = sorted({lk[0] for AB in pairs for lk in R[AB]})
+    index = {}
     for l in ls:
         for m in range(-l, l + 1):
             for s in (0, 1):
-                rows, cols, vals = [], [], []
-                for A, B in pairs:
-                    oa, ob = _orbitals(A), _orbitals(B)
-                    lA, lB = LQ[A], LQ[B]
-                    for mpv in (-1, 0, 1):
-                        for sp_ in (0, 1):
-                            pbit = core_index(mpv, sp_)
-                            for bit_a, _, ca, sa in oa:
-                                if sa != sp_:
-                                    continue
-                                for bit_b, _, cb, sb in ob:
-                                    if sb != s or bit_a == bit_b:
-                                        continue
-                                    v = 0.0
-                                    for (ll, k), Rk in R[(A, B)].items():
-                                        if ll != l:
-                                            continue
-                                        for i1, m1 in enumerate(range(-lA, lA + 1)):
-                                            if ca[i1] == 0:
-                                                continue
-                                            m2 = mpv + m - m1
-                                            if abs(m2) > lB or cb[m2 + lB] == 0:
-                                                continue
-                                            v += Rk * ai.gaunt(1, mpv, k, lA, m1) * ai.gaunt(l, m, k, lB, m2) * ca[i1] * cb[m2 + lB]
-                                    if abs(v) < 1e-14:
-                                        continue
-                                    for n, st in enumerate(st_f):
-                                        s1, g1 = ai._apply_c(int(st), bit_a)
-                                        if s1 is None:
-                                            continue
-                                        s2, g2 = ai._apply_c(s1, bit_b)
-                                        if s2 is None:
-                                            continue
-                                        s3, g3 = ai._apply_cdag(s2, pbit)
-                                        if s3 is None:
-                                            continue
-                                        rows.append(idx.setdefault(s3, len(idx)))
-                                        cols.append(n)
-                                        vals.append(v * g1 * g2 * g3)
-                mats.append((rows, cols, vals))
-    dets = sorted(idx, key=idx.get)
-    out = [sp.csr_matrix((v, (r, c)), shape=(len(dets), len(st_f))) for r, c, v in mats if v]
+                index[(l, m, s)] = len(index)
+    acc = {}
+    for A, B in pairs:
+        for l in ls:
+            ks = tuple(sorted(k for (ll, k) in R[(A, B)] if ll == l))
+            if not ks:
+                continue
+            for m, s, a, b, pb, coef in _angular(A, B, l, ks, P3_OFFSET):
+                v = sum(R[(A, B)][(l, k)] * c for k, c in coef.items())
+                key = (index[(l, m, s)], a, b, pb)
+                acc[key] = acc.get(key, 0.0) + v
+    return [(lms, a, b, pb, v) for (lms, a, b, pb), v in acc.items() if abs(v) >= 1e-14], len(index)
+
+
+def amplitude_channel(R, pairs, st_f):
+    """Amplitude matrices A_lms (one per continuum l, m, s with any non-zero term) and the sorted
+    final-determinant list, for energy-resolved (non-closure) widths.  Vectorised over all
+    determinants with multi-word bitsets (atomx.embedding.bitset)."""
+    from atomx.embedding import bitset as bs
+
+    terms, n_lms = _terms(R, pairs)
+    st_int = [int(x) for x in st_f]
+    W = bs.n_words(max(max(x.bit_length() for x in st_int), NC_MAX_BIT))
+    S = bs.to_words(st_int, W)
+    src = np.arange(len(st_int))
+    per = [([], [], []) for _ in range(n_lms)]          # (S2 blocks, cols, vals)
+    for lms, a, b, p, v in terms:
+        S2, sg, ok = bs.apply_ops(S, [(a, False), (b, False), (p, True)])
+        if ok.any():
+            per[lms][0].append(S2[ok])
+            per[lms][1].append(src[ok])
+            per[lms][2].append(v * sg[ok])
+    blocks = [np.concatenate(x[0]) for x in per if x[0]]
+    if not blocks:
+        return [], []
+    allS = np.concatenate(blocks)
+    uk, inv_all = np.unique(bs.keys(allS), return_inverse=True)
+    dets_words = uk.view(np.uint64).reshape(len(uk), W)[:, ::-1]
+    dets = bs.from_words(dets_words)
+    out, off = [], 0
+    for S2l, cl, vl in per:
+        if not S2l:
+            continue
+        nrow = sum(len(x) for x in S2l)
+        rows = inv_all.ravel()[off:off + nrow]
+        off += nrow
+        out.append(sp.csr_matrix((np.concatenate(vl), (rows, np.concatenate(cl))), shape=(len(dets), len(st_int))))
     return out, dets
 
 
 def gamma_channel(R, pairs, st_f):
-    """Gamma (eV) on st_f (3p bits already set) for one final-ion channel; pairs = [(A, B), ...]
-    ordered shell pairs sharing that channel, R[(A, B)] their integrals."""
+    """Gamma (eV) on st_f (3p bits already set) for one final-ion channel (closure over final
+    states): Gamma = 2 pi sum_lms A_lms^+ A_lms; pairs = [(A, B), ...] ordered shell pairs."""
+    mats, _ = amplitude_channel(R, pairs, st_f)
     G = np.zeros((len(st_f), len(st_f)), complex)
-    ls = sorted({lk[0] for AB in pairs for lk in R[AB]})
-    mp_list = (-1, 0, 1)
-    for l in ls:
-        for m in range(-l, l + 1):
-            for s in (0, 1):
-                idx, rows, cols, vals = {}, [], [], []
-                for AB in pairs:
-                    A, B = AB
-                    oa, ob = _orbitals(A), _orbitals(B)
-                    lA, lB = LQ[A], LQ[B]
-                    for mpv in mp_list:
-                        for sp_ in (0, 1):
-                            pbit = core_index(mpv, sp_)
-                            for bit_a, _, ca, sa in oa:
-                                if sa != sp_:
-                                    continue
-                                for bit_b, _, cb, sb in ob:
-                                    if sb != s or bit_a == bit_b:
-                                        continue
-                                    v = 0.0
-                                    for (ll, k), Rk in R[AB].items():
-                                        if ll != l:
-                                            continue
-                                        for i1, m1 in enumerate(range(-lA, lA + 1)):
-                                            if ca[i1] == 0:
-                                                continue
-                                            m2 = mpv + m - m1
-                                            if abs(m2) > lB or cb[m2 + lB] == 0:
-                                                continue
-                                            v += Rk * ai.gaunt(1, mpv, k, lA, m1) * ai.gaunt(l, m, k, lB, m2) * ca[i1] * cb[m2 + lB]
-                                    if abs(v) < 1e-14:
-                                        continue
-                                    for n, st in enumerate(st_f):
-                                        s1, g1 = ai._apply_c(int(st), bit_a)
-                                        if s1 is None:
-                                            continue
-                                        s2, g2 = ai._apply_c(s1, bit_b)
-                                        if s2 is None:
-                                            continue
-                                        s3, g3 = ai._apply_cdag(s2, pbit)
-                                        if s3 is None:
-                                            continue
-                                        rows.append(idx.setdefault(s3, len(idx)))
-                                        cols.append(n)
-                                        vals.append(v * g1 * g2 * g3)
-                if vals:
-                    Amat = sp.csr_matrix((vals, (rows, cols)), shape=(len(idx), len(st_f)))
-                    G += (Amat.getH() @ Amat).toarray()
+    for A in mats:
+        G += (A.getH() @ A).toarray()
     return G * 2 * np.pi * HA
 
 
@@ -247,42 +263,41 @@ def _cfg(n3p, n3d, tail=""):
     return "1s2 2s2 2p6 3s2 3p%d" % n3p + (" 3d%d" % n3d if n3d else "") + tail
 
 
-def relaxed_gammas_ion(ion, st_f, ns=120, r_max=60.0, n4s=0, n_scr=0, screen_4s=False):
+def relaxed_gammas_ion(ion, st_f, ns=120, r_max=60.0, n4s=0, n_scr=0, screen_4s=False, workers=None):
     """n4s > 0: screened-atom variant, n4s electrons added in 4s (charge lowered by n4s) in the
     initial and every final configuration; 3d occupations unchanged.
     n_scr > 0: screened FINAL state (solid-state Cini-Sawatzky screening, 3d^(n-2) -> 3d^(n-1) L):
     the final-ion orbitals, field and Delta-SCF energy are those of the configuration with n_scr
     extra 3d electrons (charge q + 2 - n_scr); the Auger operator is unchanged (the hole pair is
     still created in the 3d/3p shells of the cluster).
-    screen_4s: when the 3d shell is already full (Cu M23M23), put the screening electron in 4s."""
+    screen_4s: when the 3d shell is already full (Cu M23M23), put the screening electron in 4s.
+    workers: processes for the independent Dirac-Fock SCFs (default cpu_count // 4; 1 = serial)."""
     Z, cfg0, q, nd = ION_CONFIGS[ion]
     tail = " 4s%d" % n4s if n4s else ""
     cfg0, q = cfg0 + tail, q - n4s
-
-    def solve(cfg, charge):
-        return Atom(Z, config=cfg, charge=charge, engine="bspline", basis=Basis(ns=ns, ks=11, r_max=r_max)).solve(
-            DiracFock(nuclear=NuclearModel.POINT), max_iter=60).result
-    E0 = solve(cfg0, q).total_energy
-    at0 = atomic_setup(ns, r_max, Z, cfg0, q)
     full3p = sum(1 << (P3_OFFSET + i) for i in range(6))
     st3 = [int(s) | full3p for s in st_f]
     chans = {"M45M45": ([("3d", "3d")], 6, nd - 2), "M23M45": ([("3p", "3d"), ("3d", "3p")], 5, nd - 1),
              "M23M23": ([("3p", "3p")], 4, nd)}
-    out, meta = {}, {}
+    todo = []
     for name, (pairs, n3p, n3d) in chans.items():
         if n3d < 0:
             continue
         n3d_orb = min(n3d + n_scr, 10)
         n4s_scr = (n3d + n_scr - n3d_orb) if screen_4s else 0     # 3d full: screening charge -> 4s
         tail_c = tail if not n4s_scr else (" 4s%d" % (n4s + n4s_scr))
-        cfg = _cfg(n3p, n3d_orb, tail_c)
         n_added = (n3d_orb - n3d) + n4s_scr
-        at = atomic_setup(ns, r_max, Z, cfg, q + 2 - n_added)
+        todo.append((name, pairs, _cfg(n3p, n3d_orb, tail_c), q + 2 - n_added))
+    # initial ion + every final ion: independent SCFs, one Dirac-Fock solve each, run in parallel
+    setups = _map_setups([(ns, r_max, Z, cfg0, q)] + [(ns, r_max, Z, c, ch) for _, _, c, ch in todo], workers)
+    at0, E0 = setups[0], setups[0]["E_total"]
+    out, meta = {}, {}
+    for (name, pairs, _, _), at in zip(todo, setups[1:], strict=True):
         for sh in ("3d", "3p"):          # shells emptied in the final ion: take the initial-state orbital
             if sh not in at["orb"]:
                 at["orb"][sh] = at0["orb"][sh]
                 at["eps"][sh] = at0["eps"][sh]          # unused (E_kin is Delta-SCF)
-        E = E0 - solve(cfg, q + 2 - n_added).total_energy
+        E = E0 - at["E_total"]
         R = {AB: channel_integrals(at, *AB, final_state_orbitals=True, E_kin=E)[0] for AB in pairs}
         out[name] = gamma_channel(R, pairs, st3)
         meta[name] = dict(E_kin_eV=E * HA)

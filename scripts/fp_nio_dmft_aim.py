@@ -33,8 +33,8 @@ def lattice(nk=6):
     return Hl
 
 
-def hyb(eta=0.05):
-    with open(D + "afm_U8J1.pkl", "rb") as fh:
+def hyb(eta=0.05, pkl="afm_U8J1.pkl", out="nio_dmft_hybridization.npz"):
+    with open(D + pkl, "rb") as fh:
         r = pickle.load(fh)
     Hl = lattice()
     WA, WB = r["WA"], r["WB"]
@@ -55,7 +55,7 @@ def hyb(eta=0.05):
     E0, V0 = np.linalg.eigh(Hl)
     D0 = hybridization(E0, V0, WA, Hl.shape[1], Hloc, None, r["mu_pbe"] + om + 1j * eta)
     gam[1, 0] = gam[1, 1] = -D0.imag / np.pi
-    np.savez(os.path.join(OUT, "nio_dmft_hybridization.npz"), om=om, gam=gam, redel=redel, mu=mu, edc=edc, eps=eps,
+    np.savez(os.path.join(OUT, out), om=om, gam=gam, redel=redel, mu=mu, edc=edc, eps=eps,
              Hloc=Hloc, n_d=r["n_d"], moment=r["moment"])
     dw = om[1] - om[0]
     for lab, g in (("DMFT", gam[0]), ("PBE", gam[1])):
@@ -99,7 +99,8 @@ def star(main=(-9.0, -1.75), near=(-1.75, 0.5)):
 
 
 
-def delta_scan(n_shell=16, deltas=(3.5, 4.79, 6.0, 7.0, 8.0, 9.0), window=None, spin=False):
+def delta_scan(n_shell=16, deltas=(3.5, 4.79, 6.0, 7.0, 8.0, 9.0), window=None, spin=False,
+               hyb_file="nio_dmft_hybridization.npz", tag=""):
     """Sensitivity (not a fit): full DMFT chain bath (spin averaged), Delta (referenced to chain
     site 1) scanned; does any Delta keep a sharp L2 doublet?  Writes nio_dmft_delta_scan.json."""
     import json
@@ -114,7 +115,7 @@ def delta_scan(n_shell=16, deltas=(3.5, 4.79, 6.0, 7.0, 8.0, 9.0), window=None, 
     ini, fin = F.ion_integrals(s["ion"])
     j = json.loads((F.OUT / "nio_delta_from_J_ULR.json").read_text())
     kdd, kpd = F.fpb_kappas("FP-B-JU-ci", name)
-    h_L, V_dL, extra = F.dmft_chain_inputs(w, n_shell, spin=spin, window=window or F.CHAIN_WINDOW)
+    h_L, V_dL, extra = F.dmft_chain_inputs(w, n_shell, spin=spin, window=window or F.CHAIN_WINDOW, hyb_file=hyb_file)
     out = {}
     for d in deltas:
         m = ai.mlft_setup(s["n_d"], w["pd_h_d"], h_L, V_dL, ini, fin, U_dd=j["U_dd"], U_pd=j["U_pd"], kappa=kdd,
@@ -128,7 +129,7 @@ def delta_scan(n_shell=16, deltas=(3.5, 4.79, 6.0, 7.0, 8.0, 9.0), window=None, 
             spl, rat = None, None
         out[f"{d:.2f}"] = dict(r=sc["pearson_r"], split=spl, ratio=rat, weights=m.weights)
         print(f"Delta {d:5.2f}: r {sc['pearson_r']:.3f} doublet {spl} / {rat}  {m.weights}", flush=True)
-    tag = ("" if window is None else "_o") + ("_s" if spin else "")
+    tag = ("" if window is None else "_o") + ("_s" if spin else "") + tag
     with open(os.path.join(OUT, f"nio_dmft_delta_scan{tag}.json"), "w") as fh:
         fh.write(json.dumps(out, indent=1, default=float))
     return out
@@ -295,7 +296,8 @@ def ck_test(E_ref_eV=(4.0, 8.0, 14.0), x_exc=None):
     return out
 
 
-def exchange_condition(n_shell=16, deltas=(2.5, 3.0, 3.5, 4.0, 4.8, 5.5, 6.0, 6.5, 7.0, 8.0)):
+def exchange_condition(n_shell=16, deltas=(2.5, 3.0, 3.5, 4.0, 4.8, 5.5, 6.0, 6.5, 7.0, 8.0),
+                       hyb_file="nio_dmft_hybridization.npz", tag=""):
     """Single-site first-principles DC for the spin-resolved DMFT bath: the AFM bath carries the
     neighbours' exchange field, so the impurity d8 triplet splits, E(M_S=-1) - E(M_S=+1) = 2 h_eff.
     Condition h_eff = 6 J2 (PBE+U linear response, nio_j2.json) fixes Delta.  No Weiss field added.
@@ -314,7 +316,7 @@ def exchange_condition(n_shell=16, deltas=(2.5, 3.0, 3.5, 4.0, 4.8, 5.5, 6.0, 6.
     j = json.loads((F.OUT / "nio_delta_from_J_ULR.json").read_text())
     kdd, kpd = F.fpb_kappas("FP-B-JU-ci", name)
     h_target = 6 * json.loads((F.OUT / "nio_j2.json").read_text())["J2_eV"]
-    h_L, V_dL, extra = F.dmft_chain_inputs(w, n_shell, spin=True)
+    h_L, V_dL, extra = F.dmft_chain_inputs(w, n_shell, spin=True, hyb_file=hyb_file)
     nsh = 1 + len(extra["bath_chain"])
     st = ai.ras_states(s["n_d"], 6, 2, nsh)
     bath_bits = list(range(ai.ND, ai.NS)) + list(range(ai.NT, ai.NT + ai.ND * (nsh - 1)))
@@ -339,7 +341,7 @@ def exchange_condition(n_shell=16, deltas=(2.5, 3.0, 3.5, 4.0, 4.8, 5.5, 6.0, 6.
                                weights=m.weights)
         print(f"Delta {d:4.2f}: E-E0 {np.round(E[:4] - E[0], 4)} Sz {np.round(sz[:4], 3)} -> h_eff {split / 2:.4f} "
               f"(target {h_target:.4f})", flush=True)
-    with open(os.path.join(OUT, "nio_dmft_exchange_condition.json"), "w") as fh:
+    with open(os.path.join(OUT, f"nio_dmft_exchange_condition{tag}.json"), "w") as fh:
         fh.write(json.dumps(out, indent=1, default=float))
     return out
 
@@ -349,4 +351,9 @@ if __name__ == "__main__":
      "auger_weiss_pv": lambda: auger_on_bath(weiss=True, pv=True), "ck": ck_test,
      "auger_weiss_pvl": lambda: auger_on_bath(weiss=True, pv="l"),
      "jcond": exchange_condition,
-     "scan_s": lambda: delta_scan(deltas=(2.6, 2.8, 3.0, 3.2, 3.5), spin=True)}[sys.argv[1] if len(sys.argv) > 1 else "hyb"]()
+     "scan_s": lambda: delta_scan(deltas=(2.6, 2.8, 3.0, 3.2, 3.5), spin=True),
+     "hyb_u6": lambda: hyb(pkl="afm_U6.59J1.165.pkl", out="nio_dmft_hybridization_U6.npz"),
+     "jcond_u6": lambda: exchange_condition(hyb_file="nio_dmft_hybridization_U6.npz", tag="_U6"),
+     "scan_u6": lambda: (delta_scan(hyb_file="nio_dmft_hybridization_U6.npz", tag="_U6", deltas=(3.4, 4.8, 6.0, 7.0)),
+                         delta_scan(hyb_file="nio_dmft_hybridization_U6.npz", tag="_U6", spin=True,
+                                    deltas=(3.4, 4.8, 6.0, 7.0)))}[sys.argv[1] if len(sys.argv) > 1 else "hyb"]()

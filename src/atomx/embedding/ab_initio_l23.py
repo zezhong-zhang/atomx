@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import functools
 import itertools
 import math
 from dataclasses import dataclass, field
@@ -434,14 +435,81 @@ def ras_states(n_d0: int, n_core: int, max_ligand_holes: int, with_ligands: bool
     return sorted(out)
 
 
-def build_block(states: list[int], par: BlockParameters) -> sp.csr_matrix:
-    """Sparse cluster Hamiltonian on a RAS block (closed under H by construction)."""
+@functools.lru_cache(maxsize=64)
+def _dd_table(F0: float, F2: float, F4: float) -> dict:
+    """d-d interaction table on the 2^10 d configurations, cached (it costs ~0.3 s to build)."""
+    return interaction_table(coulomb_cubic({"F0": F0, "F2": F2, "F4": F4}))
+
+
+def build_block(states: list[int], par: BlockParameters, *, fast: bool = True) -> sp.csr_matrix:
+    """Sparse cluster Hamiltonian on a RAS block (closed under H by construction).
+    fast=True: vectorised multi-word bitset builder (``build_block_fast``); identical matrix."""
+    if fast:
+        return build_block_fast(states, par)
+    return _build_block_reference(states, par)
+
+
+def build_block_fast(states, par: BlockParameters) -> sp.csr_matrix:
+    """Vectorised builder: every term acts on all determinants at once (atomx.embedding.bitset)."""
+    from atomx.embedding import bitset as bs
+
+    st_int = [int(x) for x in states]
+    h = _one_body(par)
+    n_orb = h.shape[0]
+    W = bs.n_words(max(max(x.bit_length() for x in st_int), n_orb))
+    S = bs.to_words(st_int, W)
+    K = bs.keys(S)
+    n = len(st_int)
+    rows, cols, vals = [], [], []
+    diag_h = np.real(np.diag(h))
+    e = np.zeros(n)
+    for i in range(n_orb):
+        if diag_h[i] != 0.0:
+            e += diag_h[i] * bs.test(S, i)
+    rows.append(np.arange(n))
+    cols.append(np.arange(n))
+    vals.append(e.astype(complex))
+    src = np.arange(n)
+
+    def add(S2, amp, sel):
+        pos, found = bs.lookup(K, S2)
+        rows.append(pos[found])
+        cols.append(sel[found])
+        vals.append(np.asarray(amp)[found].astype(complex))
+
+    for i in range(n_orb):
+        for j in range(n_orb):
+            v = h[i, j]
+            if i == j or abs(v) <= 1e-12:
+                continue
+            S2, sg, ok = bs.apply_ops(S, [(j, False), (i, True)])
+            add(S2[ok], v * sg[ok], src[ok])
+    table = _dd_table(par.F0dd, par.F2dd, par.F4dd)
+    dmask = np.uint64((1 << ND) - 1)
+    dval = (S[:, 0] & dmask).astype(np.int64)
+    for u in np.unique(dval):
+        sel = src[dval == u]
+        base = S[sel].copy()
+        base[:, 0] &= ~dmask
+        for d2, amp in table[int(u)]:
+            S2 = base.copy()
+            S2[:, 0] |= np.uint64(d2)
+            add(S2, np.full(len(sel), amp), sel)
+    for i, j, k, l, v in (pd_coulomb_terms(**par.pd) if par.pd else []):
+        S2, sg, ok = bs.apply_ops(S, [(k, False), (l, False), (j, True), (i, True)])
+        add(S2[ok], v * sg[ok], src[ok])
+    H = sp.csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(n, n))
+    return (H + H.getH()) * 0.5
+
+
+def _build_block_reference(states: list[int], par: BlockParameters) -> sp.csr_matrix:
+    """Reference (per-determinant Python loop) builder, kept for validation."""
     idx = {s: n for n, s in enumerate(states)}
     h = _one_body(par)
     diag_h = np.real(np.diag(h))
     n_orb = h.shape[0]
     hops = [(i, j, h[i, j]) for i in range(n_orb) for j in range(n_orb) if i != j and abs(h[i, j]) > 1e-12]
-    table = interaction_table(coulomb_cubic({"F0": par.F0dd, "F2": par.F2dd, "F4": par.F4dd}))
+    table = _dd_table(par.F0dd, par.F2dd, par.F4dd)
     wpd = pd_coulomb_terms(**par.pd) if par.pd else []
     rows, cols, vals = [], [], []
     maskd = (1 << ND) - 1

@@ -267,14 +267,14 @@ CHAIN_WINDOW = (-9.0, 0.5)   # occupied O 2p + valence-top window of the DMFT Ga
 
 
 def dmft_chain_inputs(w: dict, n_shell: int, spin: bool, window=CHAIN_WINDOW, source: int = 0,
-                      rigid: bool = True):
+                      rigid: bool = True, hyb_file: str = "nio_dmft_hybridization.npz"):
     """Lanczos (Wilson-chain) discretisation of the AFM ED-DMFT hybridization of site A
     (output/fp_xas/nio_dmft_hybridization.npz; scripts/fp_nio_dmft_aim.py hyb) per cubic orbital
     and spin: chain site 1 couples to d with V = sqrt(int Gamma), site n has energy a_n and
     hopping b_n; n_shell sites reproduce the first 2 n_shell moments of Gamma in the window.
     Bath energies are shifted rigidly so that the mean chain-site-1 level equals the Wannier
     ligand mean (Delta* is referenced to it, as for FP-B-JU-ci).  source 0 = DMFT, 1 = PBE."""
-    z = np.load(OUT / "nio_dmft_hybridization.npz")
+    z = np.load(OUT / hyb_file)
     om, g = z["om"], z["gam"][source]
     m = (om >= window[0]) & (om < window[1])
     om, g = om[m], np.clip(g[:, :, m], 0.0, None) * (om[1] - om[0])
