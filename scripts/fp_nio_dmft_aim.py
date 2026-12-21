@@ -235,7 +235,8 @@ def auger_on_bath(n_scr=1, weiss=False, pv=False, hyb_file="nio_dmft_hybridizati
     if arms_only:
         arms = {k: v for k, v in arms.items() if k in arms_only}
     out = {}
-    h_d = w["pd_h_d"] - (F.aspherical_dc(name, w["pd_rho"], kdd) if adc else 0.0)
+    import fp_nio_two_site_j as T
+    h_d = w["pd_h_d"] - T.adc_matrix(adc, kdd)
     for arm, (h_L, V_dL, extra) in arms.items():
         m = ai.mlft_setup(s["n_d"], h_d, h_L, V_dL, ini, fin, U_dd=j["U_dd"], U_pd=j["U_pd"], kappa=kdd,
                           kappa_pd=kpd, **extra, n_d_target=float(w["pd_n_d"]), double_counting="delta",
@@ -309,7 +310,8 @@ def rixs_best(n_shell=16, o_edge=-1.75, hyb_file="nio_dmft_hybridization_U6nb3.n
     j = json.loads((F.OUT / "nio_delta_from_J_ULR.json").read_text())
     kdd, kpd = F.fpb_kappas("FP-B-JU-ci", name)
     h_L, V_dL, extra = F.dmft_chain_inputs(w, n_shell, spin=True, window=(-9.0, o_edge), hyb_file=hyb_file)
-    h_d = w["pd_h_d"] - (F.aspherical_dc(name, w["pd_rho"], kdd) if adc else 0.0)
+    import fp_nio_two_site_j as T
+    h_d = w["pd_h_d"] - T.adc_matrix(adc, kdd)
     m = ai.mlft_setup(s["n_d"], h_d, h_L, V_dL, ini, fin, U_dd=j["U_dd"], U_pd=j["U_pd"], kappa=kdd,
                       kappa_pd=kpd, **extra, n_d_target=float(w["pd_n_d"]), double_counting="delta",
                       delta_target=j["Delta_star_eV"] if delta is None else delta)
@@ -514,6 +516,11 @@ if __name__ == "__main__":
                                                tag=f"_U6nb3s_e{-e:.2f}", arms_only=("ch16o",), o_edge=e)
                                  for e in (-1.5, -2.0, -1.25, -2.5)],
      "rixs_best": rixs_best,
+     "repro_pbe": lambda d: (auger_on_bath(hyb_file="nio_dmft_hybridization_U6nb3.npz", spin_bath=True,
+                                           tag=f"_U6nb3s_aDCpbe_D{d:.3f}_J", arms_only=("ch16o",), adc="pbe",
+                                           delta=d, complete_j=True),
+                             rixs_best(adc="pbe", delta=d, xas_tag=f"_U6nb3s_aDCpbe_D{d:.3f}_J",
+                                       tag=f"_U6nb3s_aDCpbe_D{d:.3f}_J", complete_j=True)),
      "repro_j": lambda: [(auger_on_bath(hyb_file="nio_dmft_hybridization_U6nb3.npz", spin_bath=True, tag=t,
                                         arms_only=("ch16o",), adc=a, delta=d, complete_j=True),
                           rixs_best(adc=a, delta=d, xas_tag=t, tag=t, complete_j=True))
@@ -526,4 +533,4 @@ if __name__ == "__main__":
      "jcond_u6": lambda: exchange_condition(hyb_file="nio_dmft_hybridization_U6.npz", tag="_U6"),
      "scan_u6": lambda: (delta_scan(hyb_file="nio_dmft_hybridization_U6.npz", tag="_U6", deltas=(3.4, 4.8, 6.0, 7.0)),
                          delta_scan(hyb_file="nio_dmft_hybridization_U6.npz", tag="_U6", spin=True,
-                                    deltas=(3.4, 4.8, 6.0, 7.0)))}[sys.argv[1] if len(sys.argv) > 1 else "hyb"]()
+                                    deltas=(3.4, 4.8, 6.0, 7.0)))}[sys.argv[1] if len(sys.argv) > 1 else "hyb"](*[float(a) for a in sys.argv[2:]])

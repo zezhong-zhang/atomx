@@ -24,18 +24,26 @@ from atomx.embedding import ab_initio_l23 as ai
 from atomx.embedding import two_site_l23 as ts
 
 
+def adc_matrix(adc, kdd):
+    """adc: False | True (HF multipole field, kappa F) | "pbe" (aspherical PBE field, fp_nio_pbe_aspherical)."""
+    w = F.wannier_inputs("NiO")
+    if adc == "pbe":
+        return np.array(json.loads((F.OUT / "nio_pbe_aspherical_dc.json").read_text())["M_PBE"])
+    return F.aspherical_dc("NiO", w["pd_rho"], kdd) if adc else np.zeros((5, 5))
+
+
 def params(delta, adc=False):
     s = F.SYSTEMS["NiO"]
     w = F.wannier_inputs("NiO")
     ini, fin = F.ion_integrals(s["ion"])
     j = json.loads((F.OUT / "nio_delta_from_J_ULR.json").read_text())
     kdd, kpd = F.fpb_kappas("FP-B-JU-ci", "NiO")
-    h_d = w["pd_h_d"] - (F.aspherical_dc("NiO", w["pd_rho"], kdd) if adc else 0.0)
+    h_d = w["pd_h_d"] - adc_matrix(adc, kdd)
     m = ai.mlft_setup(s["n_d"], h_d, w["pd_h_L"], w["pd_V_dL"], ini, fin, U_dd=j["U_dd"], U_pd=j["U_pd"],
                       kappa=kdd, kappa_pd=kpd, n_d_target=float(w["pd_n_d"]), double_counting="delta",
                       delta_target=delta)
     h1 = np.load(F.OUT / "wannier" / "NiO_2site.npz")["h1"].astype(complex)
-    dadc = (F.aspherical_dc("NiO", w["pd_rho"], kdd) if adc else np.zeros((5, 5)))
+    dadc = adc_matrix(adc, kdd)
     for o in (0, 10):
         h1[o:o + 5, o:o + 5] += m.delta_eps_d * np.eye(5) - dadc
     F0 = ai.slater_F0(j["U_dd"], kdd * ini.F2dd, kdd * ini.F4dd)
@@ -58,7 +66,7 @@ def J_of(delta, adc=False, holes=3):
 
 
 if __name__ == "__main__":
-    adc = "--adc" in sys.argv
+    adc = "pbe" if "--adc-pbe" in sys.argv else ("--adc" in sys.argv)
     holes = int(sys.argv[sys.argv.index("--holes") + 1]) if "--holes" in sys.argv else 3
     target = json.loads((F.OUT / "nio_j2.json").read_text())["J2_eV"]
     t = time.time()
@@ -69,5 +77,5 @@ if __name__ == "__main__":
     print(f"Delta* = {dstar:.3f} eV (aDC={adc}, holes={holes})", flush=True)
     j = json.loads((F.OUT / "nio_delta_from_J_ULR.json").read_text())
     if adc:
-        (F.OUT / "nio_delta_from_J_ULR_aDC.json").write_text(json.dumps(
+        (F.OUT / f"nio_delta_from_J_ULR_aDC{'pbe' if adc == 'pbe' else ''}.json").write_text(json.dumps(
             dict(j, Delta_star_eV=dstar, aDC=True, holes=holes, J_target_meV=1e3 * target), indent=1))

@@ -407,6 +407,12 @@
   - 结果：自旋翻转从 0.094 升到 **0.1055 eV**，在判据边缘，通过。XAS 和 RIXS 基本不变：无 aDC 时 XAS 0.98 / 0.79、r 0.971，通过，RIXS −0.32 / −0.44 / −0.26，不通过；加 aDC 时 RIXS +0.02 / +0.16 / +0.24，XAS 0.96 / 0.68，不通过。
   - 结论：交换场补齐后自旋翻转达标，但 XAS 双峰与 d-d 能量之间的矛盾来自 10Dq 的双计数，与交换场无关。
   - 留档：第一次运行时补场的符号写反（总场变成反向的 0.085 eV），那组结果作废，没有使用。其中加 aDC 的一组恰好全部"通过"，这正是不能采信的原因。
+- **PBE 一致的非球形双计数（`fp_nio_pbe_aspherical.py`，`nio_pbe_aspherical_dc.json`，`fp_nio_dmft_aim.py repro_pbe 4.635`；阴性）**：
+  - 方法：PBE 的 d 能级实际含有的非球形势是 Hartree 加 PBE 交换关联，而不是 HF。用原子 Ni²⁺ 的 Dirac-Fock 3d 径向函数和芯密度、Wannier p–d 模型的 PBE d 密度矩阵，在 Lebedev 角向网格上用 libxc 的 PBE（GGA 按变分形式）算出 ⟨d|v^asph|d⟩。
+  - 结果（eg − t2g）：Hartree −0.756 eV，PBE 交换关联 +0.652 eV，合计 **−0.104 eV**。对比 HF（裸 F）−0.438、κF 的 HF −0.360。LDA 交叉检查给出的交换关联部分与 PBE 相近。所以之前的 HF 版 aDC 过度扣除了约 0.25 eV。
+  - 修正过程中发现两处错误并已改正：pyscf 的 Lebedev 权重之和为 1（应乘 4π），libxc 以 Hartree 为单位。
+  - 用 PBE-aDC 重算 J 条件得 Δ* = 4.635 eV，再加补齐的交换场：XAS 间距 0.98、强度比 0.747、r 0.969，略出判据；RIXS −0.22 / −0.31 / −0.12（仅 3.0 eV 锚点达标）；自旋翻转 0.1055，通过。
+  - 结论（阴性）：一致的双计数只把 10Dq 提高 0.10 eV。XAS 强度比随离子 10Dq 增大而单调下降（0.80 → 0.75 → 0.68），RIXS 的 d-d 能量却需要再大约 0.2–0.3 eV。这是当前模型里的结构性矛盾，问题不在双计数，而在模型中 eg/t2g 的有效共价或 XAS 强度比的其他来源（例如被排除的价带顶通道的静态作用、浴中缺少的 Ni 4s/4p 高能杂化），这是下一步要查的方向。
 - **多浴位 ED-DMFT（`atomx.embedding.multibath_ed`，`fp_nio_dmft_rerun.py U J nb`，`fp_nio_dmft_aim.py hyb_nb / jcond_nb / scan_nb3`；浴大小已收敛，结论仍为阴性）**：
   - 求解器：每个 (轨道, 自旋) 配 nb 个浴位。浴从 O 2p 窗口内按等权重分段投影得到（`project_bath_multi`）。由于浴是占据的，n_d ≤ 10 自然限制空穴数，(N, n_d, 空穴) 扇区枚举是严格的，不需截断。
   - 数值方法：
