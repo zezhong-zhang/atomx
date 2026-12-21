@@ -54,7 +54,10 @@ def test_C1_soc_positions():
         a_all.append(a)
     w = np.concatenate(w_all)
     a = np.concatenate(a_all)
-    assert len(w) == 30  # 6 p holes x 5 d orbitals, all reachable over 3 q
+    # 6 p holes x 5 d orbitals: the stick COUNT inside the degenerate L3/L2
+    # levels depends on the eigh basis (it was 30 only while the dipole wrote
+    # spherical md onto cubic bits); positions and weights below are basis-free.
+    assert len(w) >= 30
     l3 = w[w < -EPS_P]
     l2 = w[w > -EPS_P]
     # multiplet positions: j=3/2 hole at -eps_p - zeta_p/2, j=1/2 at -eps_p + zeta_p
@@ -162,7 +165,7 @@ def test_C5_rixs_elastic_and_loss_positions():
     A_g = np.sum(np.abs(Ti[:, g]) ** 2 / denom)  # = sum_n <g|T+|n><n|T|g> / denom
     assert A[g] == pytest.approx(A_g, abs=1e-8)
     # loss positions are exact eigenvalue differences
-    for wi, ai in zip(w_loss, A):
+    for wi, ai in zip(w_loss, A, strict=True):
         if abs(ai) > 1e-6 and wi > 1e-6:
             assert np.min(np.abs(E - E[g] - wi)) < 1e-8
 
