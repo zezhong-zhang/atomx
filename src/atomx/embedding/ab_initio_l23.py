@@ -358,6 +358,8 @@ class BlockParameters:
     h_L3: np.ndarray | None = None       # third bath shell (chain continuation), bits NT2..NT2+9
     V_L2L3: np.ndarray | None = None     # <L2_a|H|L3_b>
     bath_chain: list | None = None       # further chain shells [(h_k, V_{k-1,k}), ...] after L2/L3
+    particle_chain: list | None = None   # EMPTY bath chain (unoccupied hybridization) [(h_k, V_{k-1,k})]:
+                                         # shell 0 couples to d, bits after all hole shells
 
 
 def _shells(par: BlockParameters) -> list:
@@ -405,6 +407,19 @@ def _one_body(par: BlockParameters) -> np.ndarray:
         h[prev, cur] = v
         h[cur, prev] = v.conj().T
         prev = cur
+    if par.particle_chain:
+        prev = slice(0, ND)
+        base = NT + ND * len(shells)
+        h2 = np.zeros((base + ND * len(par.particle_chain),) * 2, complex)
+        h2[:n, :n] = h
+        for j, (hk, vk) in enumerate(par.particle_chain):
+            cur = slice(base + j * ND, base + (j + 1) * ND)
+            h2[cur, cur] = _spin_block(hk)
+            v = _spin_block(vk)
+            h2[prev, cur] = v
+            h2[cur, prev] = v.conj().T
+            prev = cur
+        h = h2
     return h
 
 
@@ -432,6 +447,39 @@ def ras_states(n_d0: int, n_core: int, max_ligand_holes: int, with_ligands: bool
                 for cset in core_sets:
                     c = sum(1 << i for i in cset)
                     out.append(d | lig | (c << NS))
+    return sorted(out)
+
+
+def ras_states_ph(n_d0: int, n_core: int, max_excitations: int, n_hole_shells: int, n_particle_shells: int,
+                  max_particles: int | None = None) -> list[int]:
+    """RAS with an occupied (hole) chain of n_hole_shells shells (L1 + chain, full minus k holes) and an
+    empty (particle) chain of n_particle_shells shells (p electrons); k + p <= max_excitations,
+    p <= max_particles; n_d = n_d0 + 6 - n_core + k - p in [0, 10]."""
+    hole_pool = list(range(ND, NS)) + list(range(NT, NT + ND * (n_hole_shells - 1)))
+    base = NT + ND * (n_hole_shells - 1)
+    part_pool = list(range(base, base + ND * n_particle_shells))
+    lig_full = sum(1 << i for i in hole_pool)
+    pmax = max_excitations if max_particles is None else max_particles
+    core_sets = [sum(1 << i for i in c) << NS for c in itertools.combinations(range(NC), n_core)]
+    out = []
+    for k in range(max_excitations + 1):
+        for p in range(min(pmax, max_excitations - k) + 1):
+            nd = n_d0 + (6 - n_core) + k - p
+            if nd < 0 or nd > ND:
+                continue
+            ligs = []
+            for holes in itertools.combinations(hole_pool, k):
+                lig = lig_full
+                for h_ in holes:
+                    lig &= ~(1 << h_)
+                ligs.append(lig)
+            parts = [sum(1 << i for i in c) for c in itertools.combinations(part_pool, p)]
+            ds = [sum(1 << i for i in c) for c in itertools.combinations(range(ND), nd)]
+            for lig in ligs:
+                for pt in parts:
+                    for d in ds:
+                        for c in core_sets:
+                            out.append(d | lig | pt | c)
     return sorted(out)
 
 
