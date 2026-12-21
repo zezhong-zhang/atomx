@@ -68,6 +68,53 @@ def hyb(eta=0.05, pkl="afm_U8J1.pkl", out="nio_dmft_hybridization.npz"):
     return gam
 
 
+def hyb_contour(pkl, out, eta=0.05, n_e=48.0):
+    """As hyb(), but the lattice Green's function on complex frequencies (multibath_ed.ContourLattice;
+    no auxiliary pole orbitals, so it works for the many-pole multi-bath self-energy).  The energy
+    reference is the valence-band top defined as in the extended-Hamiltonian runs: the smallest x
+    with N(x) >= n_e - 0.01 (contour bisection)."""
+    from atomx.embedding import multibath_ed as mb
+
+    with open(D + pkl, "rb") as fh:
+        r = pickle.load(fh)
+    Hl = lattice()
+    WA, WB = r["WA"], r["WB"]
+    sol = SimpleNamespace(sigma_inf_s=r["sigma_inf_s"], sigma_poles_s=r["sigma_poles_s"])
+    edc = r["edc"]
+    lat = mb.ContourLattice(Hl, WA, WB, sol, edc)
+    e_low = min(float(np.linalg.eigvalsh(Hl).min()), min(float(v[0].min()) for v in sol.sigma_poles_s.values()
+                                                            if len(v[0]))) - 5.0
+    lo, hi = r["mu"] - 6.0, r["mu"] + 1.0
+    for _ in range(40):
+        mid = 0.5 * (lo + hi)
+        lo, hi = (mid, hi) if lat.occupation(mid, e_low, 240)[0] < n_e - 0.01 else (lo, mid)
+    mu = hi
+    Hloc = np.real(np.diag(np.einsum("ia,kij,jb->ab", WA.conj(), Hl, WA) / len(Hl)))
+    eps = Hloc - edc
+    om = np.arange(-25.0, 25.0, 0.02)
+    z = mu + om + 1j * eta
+    gam = np.zeros((2, 2, 5, len(om)))
+    redel = np.zeros((2, 5, len(om)))
+    for s in (0, 1):
+        D_s = mb._hybridization_contour(lat, s, eps, lat.sig[s][0], z)
+        gam[0, s] = -D_s.imag / np.pi
+        redel[s] = D_s.real
+    E0, V0 = np.linalg.eigh(Hl)
+    D0 = hybridization(E0, V0, WA, Hl.shape[1], Hloc, None, r["mu_pbe"] + om + 1j * eta)
+    gam[1, 0] = gam[1, 1] = -D0.imag / np.pi
+    np.savez(os.path.join(OUT, out), om=om, gam=gam, redel=redel, mu=mu, edc=edc, eps=eps,
+             Hloc=Hloc, n_d=r["n_d"], moment=r["moment"])
+    dw = om[1] - om[0]
+    print(f"{pkl}: mu_ref (VB top) {mu:.4f} (stored mu {r['mu']:.4f})")
+    for s in (0, 1):
+        for a, nm in ((0, "eg"), (1, "t2g")):
+            occ = om < 0
+            w_o = gam[0, s, a, occ].sum() * dw
+            c_o = (gam[0, s, a, occ] * om[occ]).sum() * dw / max(w_o, 1e-9)
+            print(f"  DMFT s={s} {nm}: V2_occ={w_o:.3f} centre={c_o:+.3f}")
+    return gam
+
+
 def star(main=(-9.0, -1.75), near=(-1.75, 0.5)):
     """Two-pole star reading of the DMFT hybridization per cubic orbital and spin:
     main = O 2p band (already represented by the Wannier ligand orbital),
@@ -352,6 +399,12 @@ if __name__ == "__main__":
      "auger_weiss_pvl": lambda: auger_on_bath(weiss=True, pv="l"),
      "jcond": exchange_condition,
      "scan_s": lambda: delta_scan(deltas=(2.6, 2.8, 3.0, 3.2, 3.5), spin=True),
+     "hyb_nb": lambda: (hyb_contour("afm_U6.59J1.165_nb1.pkl", "nio_dmft_hybridization_U6nb1.npz"),
+                        hyb_contour("afm_U6.59J1.165_nb3.pkl", "nio_dmft_hybridization_U6nb3.npz")),
+     "jcond_nb": lambda: [exchange_condition(hyb_file=f"nio_dmft_hybridization_U6nb{k}.npz", tag=f"_U6nb{k}")
+                          for k in (1, 3)],
+     "scan_nb3": lambda: delta_scan(hyb_file="nio_dmft_hybridization_U6nb3.npz", tag="_U6nb3", spin=True,
+                                    deltas=(3.45, 4.8, 6.0)),
      "hyb_u6": lambda: hyb(pkl="afm_U6.59J1.165.pkl", out="nio_dmft_hybridization_U6.npz"),
      "jcond_u6": lambda: exchange_condition(hyb_file="nio_dmft_hybridization_U6.npz", tag="_U6"),
      "scan_u6": lambda: (delta_scan(hyb_file="nio_dmft_hybridization_U6.npz", tag="_U6", deltas=(3.4, 4.8, 6.0, 7.0)),
