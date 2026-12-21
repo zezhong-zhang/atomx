@@ -183,7 +183,7 @@ def delta_scan(n_shell=16, deltas=(3.5, 4.79, 6.0, 7.0, 8.0, 9.0), window=None, 
 
 
 def auger_on_bath(n_scr=1, weiss=False, pv=False, hyb_file="nio_dmft_hybridization.npz", spin_bath=False, tag="",
-                  arms_only=None, o_edge=-1.75):
+                  arms_only=None, o_edge=-1.75, adc=False, delta=None):
     """Level-resolved screened-final-state Auger widths (fp_xas_auger_widths, n_scr) on
     (a) the single-ligand FP-B-JU-ci cluster and (b) the O 2p continuum chain (ch16o);
     no constant widths.  Predeclared: (b) must move split and ratio toward 1.01 / 0.82 relative
@@ -207,10 +207,11 @@ def auger_on_bath(n_scr=1, weiss=False, pv=False, hyb_file="nio_dmft_hybridizati
     if arms_only:
         arms = {k: v for k, v in arms.items() if k in arms_only}
     out = {}
+    h_d = w["pd_h_d"] - (F.aspherical_dc(name, w["pd_rho"], kdd) if adc else 0.0)
     for arm, (h_L, V_dL, extra) in arms.items():
-        m = ai.mlft_setup(s["n_d"], w["pd_h_d"], h_L, V_dL, ini, fin, U_dd=j["U_dd"], U_pd=j["U_pd"], kappa=kdd,
+        m = ai.mlft_setup(s["n_d"], h_d, h_L, V_dL, ini, fin, U_dd=j["U_dd"], U_pd=j["U_pd"], kappa=kdd,
                           kappa_pd=kpd, **extra, n_d_target=float(w["pd_n_d"]), double_counting="delta",
-                          delta_target=j["Delta_star_eV"])
+                          delta_target=j["Delta_star_eV"] if delta is None else delta)
         if weiss:                       # PBE+U(linear response) Weiss field h = 6 J2 on the d spin
             m.initial.spin_field = m.final.spin_field = 6 * json.loads((F.OUT / "nio_j2.json").read_text())["J2_eV"]
         nsh = 1 + len(extra.get("bath_chain", []))
@@ -251,6 +252,72 @@ def auger_on_bath(n_scr=1, weiss=False, pv=False, hyb_file="nio_dmft_hybridizati
         print(arm, out[arm], flush=True)
     with open(os.path.join(OUT, "nio_auger_on_bath%s%s%s.json" % (tag, "_weiss" if weiss else "", ("_pv" + ("l" if pv == "l" else "")) if pv else "")), "w") as fh:
         fh.write(json.dumps(out, indent=1, default=float))
+    return out
+
+
+def rixs_best(n_shell=16, o_edge=-1.75, hyb_file="nio_dmft_hybridization_U6nb3.npz", adc=False, delta=None,
+              xas_tag="_U6nb3s", tag=""):
+    """L3 RIXS of the first-principles best XAS model (auger_nb3): two-site-J Delta*, nb=3 spin-resolved
+    DMFT chain (O 2p window), level-resolved screened Auger widths as the core-hole damping matrix.
+    Incident energy = maximum of the model's own L3 XAS.  Predeclared comparison as fp_rixs_nio.py:
+    d-d anchors 1.1 / 1.8 / 3.0 eV (strongest theory peak within +-0.5 eV, deviation reported, no
+    fitting) and the spin-flip line 0.125 eV (Chiuzbaian et al. PRL 95, 197402 (2005)); loss
+    resolution 0.10 eV FWHM.  Writes rixs_nio_best.json / .npz."""
+    import json
+    import time
+
+    import fp_xas_atomx as F
+    from scipy.signal import find_peaks
+
+    from atomx.embedding import ab_initio_l23 as ai
+    CA.P3_OFFSET = 400
+    name = "NiO"
+    s = F.SYSTEMS[name]
+    w = F.wannier_inputs(name)
+    ini, fin = F.ion_integrals(s["ion"])
+    j = json.loads((F.OUT / "nio_delta_from_J_ULR.json").read_text())
+    kdd, kpd = F.fpb_kappas("FP-B-JU-ci", name)
+    h_L, V_dL, extra = F.dmft_chain_inputs(w, n_shell, spin=True, window=(-9.0, o_edge), hyb_file=hyb_file)
+    h_d = w["pd_h_d"] - (F.aspherical_dc(name, w["pd_rho"], kdd) if adc else 0.0)
+    m = ai.mlft_setup(s["n_d"], h_d, h_L, V_dL, ini, fin, U_dd=j["U_dd"], U_pd=j["U_pd"], kappa=kdd,
+                      kappa_pd=kpd, **extra, n_d_target=float(w["pd_n_d"]), double_counting="delta",
+                      delta_target=j["Delta_star_eV"] if delta is None else delta)
+    nsh = 1 + len(extra["bath_chain"])
+    st_i = ai.ras_states(s["n_d"], 6, 2, nsh)
+    st_f = ai.ras_states(s["n_d"], 5, 2, nsh)
+    Gs, _ = CA.relaxed_gammas_ion("Ni2+", st_f, n_scr=1)
+    Gam = sum(Gs.values())
+    xas = np.load(os.path.join(OUT, f"nio_auger_on_bath_ch16o{xas_tag}.npz"))
+    om, mu = xas["omega"], xas["mu"]
+    i3 = int(np.argmax(mu))
+    loss = np.arange(-0.5, 6.0, 0.005)
+    t = time.time()
+    r = ai.rixs_lanczos(st_i, st_f, m.initial, m.final, omega_in_eV=np.array([om[i3]]), loss_eV=loss,
+                        gamma_core_eV=Gam, loss_fwhm_eV=0.10)
+    dt = time.time() - t
+    y = r.map[0]
+    pk, _ = find_peaks(y, prominence=0.01 * y[loss > 0.5].max())
+    pk = pk[loss[pk] > 0.5]
+    anchors = []
+    for a in (1.1, 1.8, 3.0):
+        near = [p for p in pk if abs(loss[p] - a) <= 0.5]
+        if near:
+            p = max(near, key=lambda p: y[p])
+            anchors.append({"exp_eV": a, "theory_eV": round(float(loss[p]), 3), "dev_eV": round(float(loss[p] - a), 3)})
+        else:
+            anchors.append({"exp_eV": a, "theory_eV": None, "dev_eV": None})
+    ef, wf = r.final_energies_eV, r.final_weights[0]
+    sel = (ef > 0.03) & (ef < 0.5) & (wf > 0.01 * wf.sum())
+    spin_flip = float(np.sum(ef[sel] * wf[sel]) / np.sum(wf[sel])) if sel.any() else None
+    out = {"omega_in_rel_eV": float(om[i3]), "anchors": anchors, "spin_flip_eV": spin_flip, "spin_flip_exp_eV": 0.125,
+           "spin_flip_weight": float(wf[sel].sum() / wf.sum()) if sel.any() else 0.0,
+           "peaks_eV": [round(float(loss[p]), 3) for p in pk],
+           "peak_heights_rel": [round(float(y[p] / y[pk].max()), 3) for p in pk], "dims": [len(st_i), len(st_f)],
+           "time_s": dt}
+    print(json.dumps(out), flush=True)
+    np.savez(os.path.join(OUT, f"rixs_nio_best{tag}.npz"), loss=loss, intensity=y)
+    with open(os.path.join(OUT, f"rixs_nio_best{tag}.json"), "w") as fh:
+        fh.write(json.dumps(out, indent=1))
     return out
 
 
@@ -413,6 +480,11 @@ if __name__ == "__main__":
      "auger_nb3_edges": lambda: [auger_on_bath(hyb_file="nio_dmft_hybridization_U6nb3.npz", spin_bath=True,
                                                tag=f"_U6nb3s_e{-e:.2f}", arms_only=("ch16o",), o_edge=e)
                                  for e in (-1.5, -2.0, -1.25, -2.5)],
+     "rixs_best": rixs_best,
+     "repro": lambda: [(auger_on_bath(hyb_file="nio_dmft_hybridization_U6nb3.npz", spin_bath=True, tag=t,
+                                      arms_only=("ch16o",), adc=a, delta=d),
+                        rixs_best(adc=a, delta=d, xas_tag=t, tag=t))
+                       for t, a, d in (("_U6nb3s_D4.669", False, 4.669), ("_U6nb3s_aDC_D4.520", True, 4.520))],
      "hyb_u6": lambda: hyb(pkl="afm_U6.59J1.165.pkl", out="nio_dmft_hybridization_U6.npz"),
      "jcond_u6": lambda: exchange_condition(hyb_file="nio_dmft_hybridization_U6.npz", tag="_U6"),
      "scan_u6": lambda: (delta_scan(hyb_file="nio_dmft_hybridization_U6.npz", tag="_U6", deltas=(3.4, 4.8, 6.0, 7.0)),

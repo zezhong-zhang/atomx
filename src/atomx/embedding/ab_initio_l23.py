@@ -900,6 +900,103 @@ def rixs_map(n_d: int, initial: BlockParameters, final: BlockParameters, *, omeg
                       final_energies_eV=e_loss, final_weights=sticks)
 
 
+def rixs_lanczos(st_i, st_f, initial: BlockParameters, final: BlockParameters, *, omega_in_eV: np.ndarray,
+                 loss_eV: np.ndarray, gamma_core_eV, loss_fwhm_eV: float = 0.1, temperature_K: float = 300.0,
+                 n_ground: int = 6, boltzmann_cut: float = 1e-3, m_lanczos: int = 300, workers: int | None = None):
+    """Direct L-edge RIXS (Kramers-Heisenberg, isotropic dipole in/out) for large ground-state
+    blocks (bath chains): ground states by sparse eigsh, intermediate block dense (it is small:
+    one 2p hole), and the loss spectrum of every (g, q_in, q_out, w_in) channel as the Lanczos
+    continued fraction of the final-state Hamiltonian H_i started from T_qout^+ G(w_in) T_qin |g>.
+    No final-state eigenvectors are formed.  gamma_core_eV: scalar FWHM or a matrix Gamma on the
+    st_f block (level-resolved Auger widths, added as -i Gamma/2).  Channels run in a thread pool
+    (sparse mat-vec and small dense LAPACK release the GIL).
+    Returns RIXSResult with map (len(omega_in), len(loss)); final_energies/weights from the
+    Lanczos poles (Ritz values) of the first incident energy."""
+    import concurrent.futures as cf
+    import os
+
+    from threadpoolctl import threadpool_limits
+
+    st_i, st_f = list(st_i), list(st_f)
+    Hi = build_block(st_i, initial)
+    Hf = build_block(st_f, final).toarray()
+    if np.ndim(gamma_core_eV) == 0:
+        Heff = Hf - 0.5j * float(gamma_core_eV) * np.eye(len(st_f))
+    else:
+        Heff = Hf - 0.5j * np.asarray(gamma_core_eV)
+    En, Rn = np.linalg.eig(Heff)                     # non-Hermitian: right eigenvectors
+    Ln = np.linalg.inv(Rn)
+    k = min(n_ground, Hi.shape[0] - 2)
+    Ei, Vi = spla.eigsh(Hi, k=k, which="SA", tol=1e-10) if Hi.shape[0] > 2000 else np.linalg.eigh(Hi.toarray())
+    o = np.argsort(Ei)
+    Ei, Vi = Ei[o][:k], Vi[:, o][:, :k]
+    w = np.exp(-(Ei - Ei[0]) / (KB_EV * max(temperature_K, 1e-6)))
+    w /= w.sum()
+    g_idx = [i for i in range(len(Ei)) if w[i] > boltzmann_cut]
+    w_g = w[g_idx] / w[g_idx].sum()
+    sig = loss_fwhm_eV / 2.3548200450309493
+    jobs = [(gi, wg, qi, qo, a) for gi, wg in zip(g_idx, w_g, strict=True) for qi in (-1, 0, 1)
+            for qo in (-1, 0, 1) for a in range(len(omega_in_eV))]
+    t_in = {(gi, qi): Ln @ apply_dipole(Vi[:, gi], st_i, st_f, qi) for gi in g_idx for qi in (-1, 0, 1)}
+    out = np.zeros((len(omega_in_eV), len(loss_eV)))
+    first = []
+
+    def one(job):
+        gi, wg, qi, qo, a = job
+        z = omega_in_eV[a] + Ei[gi]
+        psi = Rn @ (t_in[(gi, qi)] / (z - En))
+        phi = apply_dipole_dagger(psi, st_f, st_i, qo)
+        e, r = _lanczos_complex_start(Hi, phi, m_lanczos)
+        lo = e - Ei[g_idx[0]]
+        spec = wg * (r[None, :] * np.exp(-0.5 * ((loss_eV[:, None] - lo[None, :]) / sig) ** 2)).sum(1) / (
+            sig * math.sqrt(2 * math.pi))
+        return a, spec, (lo, wg * r) if a == 0 else None
+
+    workers = workers or min(16, os.cpu_count() or 1)
+    with threadpool_limits(limits=1), cf.ThreadPoolExecutor(workers) as ex:
+        for a, spec, st in ex.map(one, jobs):
+            out[a] += spec
+            if st is not None:
+                first.append(st)
+    fe = np.concatenate([x[0] for x in first]) if first else np.zeros(0)
+    fw = np.concatenate([x[1] for x in first]) if first else np.zeros(0)
+    o = np.argsort(fe)
+    return RIXSResult(omega_in_eV=np.asarray(omega_in_eV), loss_eV=np.asarray(loss_eV), map=out,
+                      final_energies_eV=fe[o], final_weights=fw[o][None, :])
+
+
+def _lanczos_complex_start(H, phi, m):
+    """Ritz values and weights |<phi|n>|^2 of a Hermitian real-symmetric-or-complex H from a complex
+    start vector (fully reorthogonalised Lanczos); exact eigendecomposition for small H."""
+    n = H.shape[0]
+    nrm2 = float(np.vdot(phi, phi).real)
+    if nrm2 < 1e-30:
+        return np.zeros(0), np.zeros(0)
+    if n <= 1500:
+        e, v = np.linalg.eigh(H.toarray())
+        return e, np.abs(v.conj().T @ phi) ** 2
+    m = min(m, n)
+    Q = np.zeros((n, m), complex)
+    a, b = np.zeros(m), np.zeros(m)
+    Q[:, 0] = phi / math.sqrt(nrm2)
+    mm = m
+    for j in range(m):
+        wv = H @ Q[:, j]
+        a[j] = float(np.vdot(Q[:, j], wv).real)
+        for _ in range(2):
+            wv -= Q[:, : j + 1] @ (Q[:, : j + 1].conj().T @ wv)
+        if j + 1 == m:
+            break
+        b[j + 1] = float(np.linalg.norm(wv))
+        if b[j + 1] < 1e-10:
+            mm = j + 1
+            break
+        Q[:, j + 1] = wv / b[j + 1]
+    T = np.diag(a[:mm]) + np.diag(b[1:mm], 1) + np.diag(b[1:mm], -1)
+    e, u = np.linalg.eigh(T)
+    return e, nrm2 * u[0] ** 2
+
+
 # --------------------------------------------------------------- aspherical double counting
 def multipole_mean_field(rho5: np.ndarray, F2dd: float, F4dd: float, *, exchange: bool = True) -> np.ndarray:
     """Traceless Hartree-Fock mean field of the multipole (F2, F4) d-d interaction.
