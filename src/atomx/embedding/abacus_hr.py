@@ -21,6 +21,8 @@ from pathlib import Path
 
 import numpy as np
 
+from atomx.embedding.abacus_cf import ABACUS_TO_CUBIC_SIGN
+
 RY_EV = 13.605693122994
 
 
@@ -157,7 +159,9 @@ def natural_d_projector(
 ):
     """Correlated d subspace: for each cubic m, the zeta combination with the largest
     PBE occupation (natural orbital of the 2x2 zeta block). Returns W (nbasis x 5),
-    columns in ABACUS cubic order (dz2, dxz, dyz, dx2-y2, dxy), plus mu_PBE and n_d."""
+    columns in the atomx cubic basis (dz2, dxz, dyz, dx2-y2, dxy of
+    cubic_to_spherical_5: gauge-fixed phase, ABACUS dxy sign converted), plus
+    mu_PBE and n_d."""
     E, V = np.linalg.eigh(Hl)
     mu = fermi_level(E, n_electrons, nspin_deg)
     occ = (mu > E).astype(float)
@@ -173,7 +177,15 @@ def natural_d_projector(
         ]
         blk = rho[np.ix_(idx, idx)]
         ev, ec = np.linalg.eigh(blk)
-        W[idx, m] = ec[:, -1]
+        v = ec[:, -1]
+        # eigh fixes each column only up to a phase; an arbitrary sign/phase
+        # per cubic m scrambles the off-diagonal d-block (a gauge that is NOT a
+        # rotation) -> wrong low-symmetry crystal fields.  Fix the gauge: the
+        # first-zeta coefficient is real positive for every m, so all five
+        # columns share the radial-function convention of the cubic harmonics.
+        ph = v[0] / abs(v[0]) if abs(v[0]) > 1e-12 else 1.0
+        # ABACUS dxy = -(atomx dxy): express the columns in the atomx cubic basis
+        W[idx, m] = v / ph * ABACUS_TO_CUBIC_SIGN[m]
     n_d = nspin_deg * np.real(np.trace(W.conj().T @ rho @ W))
     return W, mu, float(n_d), len(zetas)
 
