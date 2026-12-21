@@ -19,6 +19,7 @@ import numpy as np
 
 from atomx.embedding import abacus_hr as ah
 from atomx.embedding import afm_dmft as af
+from atomx.embedding import cluster_auger as CA
 from atomx.embedding.ed_dmft import hybridization
 
 D = os.path.expanduser("~/data/dmft/nio_afm/")
@@ -98,7 +99,7 @@ def star(main=(-9.0, -1.75), near=(-1.75, 0.5)):
 
 
 
-def delta_scan(n_shell=16, deltas=(3.5, 4.79, 6.0, 7.0, 8.0, 9.0), window=None):
+def delta_scan(n_shell=16, deltas=(3.5, 4.79, 6.0, 7.0, 8.0, 9.0), window=None, spin=False):
     """Sensitivity (not a fit): full DMFT chain bath (spin averaged), Delta (referenced to chain
     site 1) scanned; does any Delta keep a sharp L2 doublet?  Writes nio_dmft_delta_scan.json."""
     import json
@@ -113,7 +114,7 @@ def delta_scan(n_shell=16, deltas=(3.5, 4.79, 6.0, 7.0, 8.0, 9.0), window=None):
     ini, fin = F.ion_integrals(s["ion"])
     j = json.loads((F.OUT / "nio_delta_from_J_ULR.json").read_text())
     kdd, kpd = F.fpb_kappas("FP-B-JU-ci", name)
-    h_L, V_dL, extra = F.dmft_chain_inputs(w, n_shell, spin=False, window=window or F.CHAIN_WINDOW)
+    h_L, V_dL, extra = F.dmft_chain_inputs(w, n_shell, spin=spin, window=window or F.CHAIN_WINDOW)
     out = {}
     for d in deltas:
         m = ai.mlft_setup(s["n_d"], w["pd_h_d"], h_L, V_dL, ini, fin, U_dd=j["U_dd"], U_pd=j["U_pd"], kappa=kdd,
@@ -127,7 +128,7 @@ def delta_scan(n_shell=16, deltas=(3.5, 4.79, 6.0, 7.0, 8.0, 9.0), window=None):
             spl, rat = None, None
         out[f"{d:.2f}"] = dict(r=sc["pearson_r"], split=spl, ratio=rat, weights=m.weights)
         print(f"Delta {d:5.2f}: r {sc['pearson_r']:.3f} doublet {spl} / {rat}  {m.weights}", flush=True)
-    tag = "" if window is None else "_o"
+    tag = ("" if window is None else "_o") + ("_s" if spin else "")
     with open(os.path.join(OUT, f"nio_dmft_delta_scan{tag}.json"), "w") as fh:
         fh.write(json.dumps(out, indent=1, default=float))
     return out
@@ -145,7 +146,7 @@ def auger_on_bath(n_scr=1, weiss=False, pv=False):
     import scipy.sparse.linalg as spla
 
     from atomx.embedding import ab_initio_l23 as ai
-    A.P3_OFFSET = 400                                # keep the explicit 3p bits clear of the bath chain
+    CA.P3_OFFSET = 400                               # keep the explicit 3p bits clear of the bath chain
     name = "NiO"
     s = F.SYSTEMS[name]
     w = F.wannier_inputs(name)
@@ -171,7 +172,7 @@ def auger_on_bath(n_scr=1, weiss=False, pv=False):
         Gs, _ = A.relaxed_gammas_ion("Ni2+", st_f, n_scr=n_scr)
         Hf = ai.build_block(st_f, m.final).toarray()
         if pv == "l":               # partial-wave-resolved Re Sigma (pv_operator)
-            S_pv, _ = A.pv_operator(st_f, "Ni2+", n_scr=n_scr)
+            S_pv, _ = CA.pv_operator(st_f, "Ni2+", n_scr=n_scr)
             Hf = Hf + S_pv
         elif pv:                    # real part of the Auger self-energy, Re Sigma_c = I_c/(2 pi) Gamma_c
             Ic = json.loads((F.OUT / "auger_pv_factors_Ni2p.json").read_text())
@@ -216,7 +217,7 @@ def ck_test(E_ref_eV=(4.0, 8.0, 14.0), x_exc=None):
     import scipy.sparse as sps
 
     from atomx.embedding import ab_initio_l23 as ai
-    HA = A.HA
+    HA = CA.HA
     name = "NiO"
     s = F.SYSTEMS[name]
     w = F.wannier_inputs(name)
@@ -246,8 +247,8 @@ def ck_test(E_ref_eV=(4.0, 8.0, 14.0), x_exc=None):
                 amp += wi * np.abs(Vf.conj().T @ ai.apply_dipole(vi, st_i, st_f, q)) ** 2
     br = np.where(amp > 1e-6 * amp.max())[0]
     E_L3_0 = Ef[br[0]]
-    Z, cfg0, q, nd = A.ION_CONFIGS["Ni2+"]
-    at = A.atomic_setup(120, 60.0, Z, "1s2 2s2 2p5 3s2 3p6 3d8", q + 1)
+    Z, cfg0, q, nd = CA.ION_CONFIGS["Ni2+"]
+    at = CA.atomic_setup(120, 60.0, Z, "1s2 2s2 2p5 3s2 3p6 3d8", q + 1)
     cidx = {d: n for n, d in enumerate(st_c)}
     out = {"x_b_eV": x_exc}
 
@@ -268,11 +269,11 @@ def ck_test(E_ref_eV=(4.0, 8.0, 14.0), x_exc=None):
     print("no CK", out["no_CK"], flush=True)
     for Eref in E_ref_eV:
         pairs = [("2p", "3d"), ("3d", "2p")]
-        R = {AB: A.channel_integrals(at, *AB, final_state_orbitals=True, E_kin=Eref / HA)[0] for AB in pairs}
+        R = {AB: CA.channel_integrals(at, *AB, final_state_orbitals=True, E_kin=Eref / HA)[0] for AB in pairs}
         # drop the direct k=0 monopole (2p->2p scalar): it cannot move the 2p hole (not CK); it is
         # the excited 3d electron autoionising into the band, treated by the band-width model
         R[("2p", "3d")] = {lk: v for lk, v in R[("2p", "3d")].items() if lk[1] != 0}
-        mats, dets = A.amplitude_channel(R, pairs, list(st_f))
+        mats, dets = CA.amplitude_channel(R, pairs, list(st_f))
         P = sps.csr_matrix((np.ones(len(dets)), ([cidx[d] for d in dets], range(len(dets)))),
                            shape=(len(st_c), len(dets)))
         Ekin = (Ef[:, None] - E_L3_0) - x_exc - (Ec[None, :] - Ec[0])          # (initial level, CK final)
@@ -294,7 +295,58 @@ def ck_test(E_ref_eV=(4.0, 8.0, 14.0), x_exc=None):
     return out
 
 
+def exchange_condition(n_shell=16, deltas=(2.5, 3.0, 3.5, 4.0, 4.8, 5.5, 6.0, 6.5, 7.0, 8.0)):
+    """Single-site first-principles DC for the spin-resolved DMFT bath: the AFM bath carries the
+    neighbours' exchange field, so the impurity d8 triplet splits, E(M_S=-1) - E(M_S=+1) = 2 h_eff.
+    Condition h_eff = 6 J2 (PBE+U linear response, nio_j2.json) fixes Delta.  No Weiss field added.
+    Writes nio_dmft_exchange_condition.json."""
+    import json
+
+    import fp_xas_atomx as F
+    import scipy.sparse as sps
+    import scipy.sparse.linalg as spla
+
+    from atomx.embedding import ab_initio_l23 as ai
+    name = "NiO"
+    s = F.SYSTEMS[name]
+    w = F.wannier_inputs(name)
+    ini, fin = F.ion_integrals(s["ion"])
+    j = json.loads((F.OUT / "nio_delta_from_J_ULR.json").read_text())
+    kdd, kpd = F.fpb_kappas("FP-B-JU-ci", name)
+    h_target = 6 * json.loads((F.OUT / "nio_j2.json").read_text())["J2_eV"]
+    h_L, V_dL, extra = F.dmft_chain_inputs(w, n_shell, spin=True)
+    nsh = 1 + len(extra["bath_chain"])
+    st = ai.ras_states(s["n_d"], 6, 2, nsh)
+    bath_bits = list(range(ai.ND, ai.NS)) + list(range(ai.NT, ai.NT + ai.ND * (nsh - 1)))
+    up = [b for b in list(range(ai.ND)) + bath_bits if (b - (0 if b < ai.NT else ai.NT)) % 2 == 0]
+    dn = [b for b in list(range(ai.ND)) + bath_bits if b not in up]
+    Sz = sps.diags([0.5 * (sum((x >> b) & 1 for b in up) - sum((x >> b) & 1 for b in dn)) for x in st])
+    Sz = Sz - sps.identity(len(st)) * float(np.mean(Sz.diagonal()[:1]) * 0)   # absolute Sz
+    out = {"h_target_eV": h_target}
+    for d in deltas:
+        m = ai.mlft_setup(s["n_d"], w["pd_h_d"], h_L, V_dL, ini, fin, U_dd=j["U_dd"], U_pd=j["U_pd"], kappa=kdd,
+                          kappa_pd=kpd, **extra, n_d_target=float(w["pd_n_d"]), double_counting="delta",
+                          delta_target=d)
+        H = ai.build_block(st, m.initial)
+        E, V = spla.eigsh(H, k=6, which="SA")
+        o = np.argsort(E)
+        E, V = E[o], V[:, o]
+        sz = np.array([np.real(np.vdot(v, Sz @ v)) for v in V.T])
+        sz0 = sz - np.round(np.median(sz[:3]))                          # relative to the M_S = 0 member
+        i_p, i_m = int(np.argmax(sz0[:3])), int(np.argmin(sz0[:3]))
+        split = float(E[i_m] - E[i_p])
+        out[f"{d:.2f}"] = dict(E=(E[:6] - E[0]).tolist(), Sz=sz.tolist(), split_eV=split, h_eff_eV=split / 2,
+                               weights=m.weights)
+        print(f"Delta {d:4.2f}: E-E0 {np.round(E[:4] - E[0], 4)} Sz {np.round(sz[:4], 3)} -> h_eff {split / 2:.4f} "
+              f"(target {h_target:.4f})", flush=True)
+    with open(os.path.join(OUT, "nio_dmft_exchange_condition.json"), "w") as fh:
+        fh.write(json.dumps(out, indent=1, default=float))
+    return out
+
+
 if __name__ == "__main__":
     {"hyb": hyb, "star": star, "scan": delta_scan, "auger": auger_on_bath, "auger_weiss": lambda: auger_on_bath(weiss=True),
      "auger_weiss_pv": lambda: auger_on_bath(weiss=True, pv=True), "ck": ck_test,
-     "auger_weiss_pvl": lambda: auger_on_bath(weiss=True, pv="l")}[sys.argv[1] if len(sys.argv) > 1 else "hyb"]()
+     "auger_weiss_pvl": lambda: auger_on_bath(weiss=True, pv="l"),
+     "jcond": exchange_condition,
+     "scan_s": lambda: delta_scan(deltas=(2.6, 2.8, 3.0, 3.2, 3.5), spin=True)}[sys.argv[1] if len(sys.argv) > 1 else "hyb"]()
