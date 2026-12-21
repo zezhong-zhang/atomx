@@ -182,8 +182,36 @@ def delta_scan(n_shell=16, deltas=(3.5, 4.79, 6.0, 7.0, 8.0, 9.0), window=None, 
     return out
 
 
+def complete_exchange(m, st, nsh, target):
+    """Set a Weiss field so that the TOTAL exchange splitting of the ground triplet equals 2 * target
+    (target = z J2 S = 6 J2): the spin-resolved bath already supplies h_bath; the added field is
+    target - |h_bath| along the bath direction.  Returns (h_bath, h_total) with the sign convention of split()."""
+    import scipy.sparse as sps
+    import scipy.sparse.linalg as spla
+
+    from atomx.embedding import ab_initio_l23 as ai
+    bath_bits = list(range(ai.ND, ai.NS)) + list(range(ai.NT, ai.NT + ai.ND * (nsh - 1)))
+    allb = list(range(ai.ND)) + bath_bits
+    up = [b for b in allb if (b - (0 if b < ai.NT else ai.NT)) % 2 == 0]
+    dn = [b for b in allb if b not in up]
+    Sz = sps.diags([0.5 * (sum((x >> b) & 1 for b in up) - sum((x >> b) & 1 for b in dn)) for x in st])
+
+    def split():
+        E, V = spla.eigsh(ai.build_block(st, m.initial), k=6, which="SA")
+        o = np.argsort(E)
+        E, V = E[o], V[:, o]
+        sz = np.array([np.real(np.vdot(v, Sz @ v)) for v in V.T])[:3]
+        return float(E[int(np.argmin(sz))] - E[int(np.argmax(sz))]) / 2
+
+    m.initial.spin_field = m.final.spin_field = 0.0
+    h_bath = split()                    # E(min S_z) - E(max S_z) over 2: < 0 when the bath favours M_S = -1
+    # the added field reinforces the bath direction: spin_field > 0 raises spin up (favours M_S = -1)
+    m.initial.spin_field = m.final.spin_field = -np.sign(h_bath) * (target - abs(h_bath))
+    return h_bath, split()
+
+
 def auger_on_bath(n_scr=1, weiss=False, pv=False, hyb_file="nio_dmft_hybridization.npz", spin_bath=False, tag="",
-                  arms_only=None, o_edge=-1.75, adc=False, delta=None):
+                  arms_only=None, o_edge=-1.75, adc=False, delta=None, complete_j=False):
     """Level-resolved screened-final-state Auger widths (fp_xas_auger_widths, n_scr) on
     (a) the single-ligand FP-B-JU-ci cluster and (b) the O 2p continuum chain (ch16o);
     no constant widths.  Predeclared: (b) must move split and ratio toward 1.01 / 0.82 relative
@@ -216,6 +244,9 @@ def auger_on_bath(n_scr=1, weiss=False, pv=False, hyb_file="nio_dmft_hybridizati
             m.initial.spin_field = m.final.spin_field = 6 * json.loads((F.OUT / "nio_j2.json").read_text())["J2_eV"]
         nsh = 1 + len(extra.get("bath_chain", []))
         st_i = ai.ras_states(s["n_d"], 6, 2, nsh if nsh > 1 else True)
+        if complete_j:
+            hb, ht = complete_exchange(m, st_i, nsh, 6 * json.loads((F.OUT / "nio_j2.json").read_text())["J2_eV"])
+            print(f"  exchange: h_bath {hb:.4f} -> h_total {ht:.4f} eV", flush=True)
         st_f = ai.ras_states(s["n_d"], 5, 2, nsh if nsh > 1 else True)
         Hi = ai.build_block(st_i, m.initial)
         Ei, Vi = spla.eigsh(Hi, k=12, which="SA") if Hi.shape[0] > 400 else np.linalg.eigh(Hi.toarray())
@@ -256,7 +287,7 @@ def auger_on_bath(n_scr=1, weiss=False, pv=False, hyb_file="nio_dmft_hybridizati
 
 
 def rixs_best(n_shell=16, o_edge=-1.75, hyb_file="nio_dmft_hybridization_U6nb3.npz", adc=False, delta=None,
-              xas_tag="_U6nb3s", tag=""):
+              xas_tag="_U6nb3s", tag="", complete_j=False):
     """L3 RIXS of the first-principles best XAS model (auger_nb3): two-site-J Delta*, nb=3 spin-resolved
     DMFT chain (O 2p window), level-resolved screened Auger widths as the core-hole damping matrix.
     Incident energy = maximum of the model's own L3 XAS.  Predeclared comparison as fp_rixs_nio.py:
@@ -285,6 +316,8 @@ def rixs_best(n_shell=16, o_edge=-1.75, hyb_file="nio_dmft_hybridization_U6nb3.n
     nsh = 1 + len(extra["bath_chain"])
     st_i = ai.ras_states(s["n_d"], 6, 2, nsh)
     st_f = ai.ras_states(s["n_d"], 5, 2, nsh)
+    if complete_j:
+        complete_exchange(m, st_i, nsh, 6 * json.loads((F.OUT / "nio_j2.json").read_text())["J2_eV"])
     Gs, _ = CA.relaxed_gammas_ion("Ni2+", st_f, n_scr=1)
     Gam = sum(Gs.values())
     xas = np.load(os.path.join(OUT, f"nio_auger_on_bath_ch16o{xas_tag}.npz"))
@@ -481,6 +514,10 @@ if __name__ == "__main__":
                                                tag=f"_U6nb3s_e{-e:.2f}", arms_only=("ch16o",), o_edge=e)
                                  for e in (-1.5, -2.0, -1.25, -2.5)],
      "rixs_best": rixs_best,
+     "repro_j": lambda: [(auger_on_bath(hyb_file="nio_dmft_hybridization_U6nb3.npz", spin_bath=True, tag=t,
+                                        arms_only=("ch16o",), adc=a, delta=d, complete_j=True),
+                          rixs_best(adc=a, delta=d, xas_tag=t, tag=t, complete_j=True))
+                         for t, a, d in (("_U6nb3s_D4.669_J", False, 4.669), ("_U6nb3s_aDC_D4.520_J", True, 4.520))],
      "repro": lambda: [(auger_on_bath(hyb_file="nio_dmft_hybridization_U6nb3.npz", spin_bath=True, tag=t,
                                       arms_only=("ch16o",), adc=a, delta=d),
                         rixs_best(adc=a, delta=d, xas_tag=t, tag=t))
