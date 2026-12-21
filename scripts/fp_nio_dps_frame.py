@@ -13,8 +13,12 @@ Declared choices (fixed before looking at the 3T2 result):
   both in the same energy zero; the d crystal field is the Wannier on-site h_d; the scalar d level
   is fixed by the two-site-J Delta* (4.669 eV) referenced to the first hole-chain site, as before.
 Observable: 3T2 - 3A2 of the cluster (first RIXS d-d peak, exp 1.1 eV; acceptance +-0.15 eV).
-Writes output/fp_xas/nio_dps_frame.json and nio_dps_hybridization_nb*.npz."""
+Writes output/fp_xas/nio_dps_frame{TAG}.json and nio_dps_hybridization{TAG}_nb*.npz.
+Environment: FP_NIO_RUN = ABACUS run directory (default ~/data/dmft/nio_pm, PBE), FP_NIO_TAG = file
+suffix (e.g. "_hse" for the HSE06 run in /data/runs/abacus_nio_hse/hse); everything else is fixed.
+`fp_nio_dps_frame.py --factorial _pbe310 _hse 16` swaps h_d and Gamma(w) between two saved frames."""
 import json
+import os
 import re
 import sys
 import time
@@ -27,7 +31,8 @@ import scipy.sparse.linalg as spla
 from atomx.embedding import ab_initio_l23 as ai
 from atomx.embedding import wannier_l23 as wl
 
-RUN = Path.home() / "data/dmft/nio_pm"
+RUN = Path(os.environ.get("FP_NIO_RUN", Path.home() / "data/dmft/nio_pm"))
+TAG = os.environ.get("FP_NIO_TAG", "")
 DELTA = 4.669
 
 
@@ -140,12 +145,33 @@ def t2(om, gam, h_d, n_hole=8, n_part=4, max_exc=2, gap=0.0):
     return float(E[3:12].mean() - E[0:3].mean()), len(st), (E - E[0]).round(3).tolist()
 
 
+def factorial(tag_a: str, tag_b: str, nb: float = 16.0) -> dict:
+    """Post-hoc 2x2 decomposition: d levels h_d and hybridization Gamma(w) taken from two saved
+    frames (e.g. "_pbe310" and "_hse"), plus frame-b h_d with its eg-t2g splitting removed."""
+    A = np.load(F.OUT / f"nio_dps_hybridization{tag_a}_nb{nb:g}.npz")
+    B = np.load(F.OUT / f"nio_dps_hybridization{tag_b}_nb{nb:g}.npz")
+    if not np.allclose(A["om"], B["om"]):
+        raise ValueError("frequency grids differ")
+    res = {}
+    for hn, hd in ((tag_a, A["h_d"]), (tag_b, B["h_d"])):
+        for gn, g in ((tag_a, A["gam"]), (tag_b, B["gam"])):
+            res[f"h_d={hn},Gamma={gn}"] = t2(A["om"], g, hd, 8, 4, 2)[0]
+    sph = B["h_d"].copy()
+    np.fill_diagonal(sph, np.trace(sph).real / 5)
+    res[f"h_d={tag_b} spherical,Gamma={tag_b}"] = t2(A["om"], B["gam"], sph, 8, 4, 2)[0]
+    (F.OUT / f"nio_dps_frame{tag_b}_factorial_nb{nb:g}.json").write_text(json.dumps(res, indent=1))
+    return res
+
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--factorial"]:
+        print(json.dumps(factorial(sys.argv[2], sys.argv[3], float(sys.argv[4]) if len(sys.argv) > 4 else 16.0)))
+        sys.exit(0)
     res = []
     for W in [float(x) for x in sys.argv[1:]] or [12.0, 13.0, 14.0]:
         t = time.time()
         om, gam, h_d, info = build(W)
-        np.savez(F.OUT / f"nio_dps_hybridization_nb{W:g}.npz", om=om, gam=gam, h_d=h_d)
+        np.savez(F.OUT / f"nio_dps_hybridization{TAG}_nb{W:g}.npz", om=om, gam=gam, h_d=h_d)
         occ = om < 0
         info["V2_occ_eg_t2g"] = [float(gam[[0, 3]][:, occ].sum(1).mean() * 0.02), float(gam[[1, 2, 4]][:, occ].sum(1).mean() * 0.02)]
         info["V2_emp_eg_t2g"] = [float(gam[[0, 3]][:, ~occ].sum(1).mean() * 0.02), float(gam[[1, 2, 4]][:, ~occ].sum(1).mean() * 0.02)]
@@ -153,6 +179,7 @@ if __name__ == "__main__":
             e3, dim, low = t2(om, gam, h_d, nh, npt, mx)
             info[f"E_3T2_h{nh}p{npt}x{mx}"] = e3
         info["time_s"] = time.time() - t
+        info["run"] = str(RUN)
         print(json.dumps(info), flush=True)
         res.append(info)
-    (F.OUT / "nio_dps_frame.json").write_text(json.dumps(res, indent=1))
+    (F.OUT / f"nio_dps_frame{TAG}.json").write_text(json.dumps(res, indent=1))
