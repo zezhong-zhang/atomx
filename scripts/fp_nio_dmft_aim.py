@@ -182,7 +182,8 @@ def delta_scan(n_shell=16, deltas=(3.5, 4.79, 6.0, 7.0, 8.0, 9.0), window=None, 
     return out
 
 
-def auger_on_bath(n_scr=1, weiss=False, pv=False):
+def auger_on_bath(n_scr=1, weiss=False, pv=False, hyb_file="nio_dmft_hybridization.npz", spin_bath=False, tag="",
+                  arms_only=None, o_edge=-1.75):
     """Level-resolved screened-final-state Auger widths (fp_xas_auger_widths, n_scr) on
     (a) the single-ligand FP-B-JU-ci cluster and (b) the O 2p continuum chain (ch16o);
     no constant widths.  Predeclared: (b) must move split and ratio toward 1.01 / 0.82 relative
@@ -202,7 +203,9 @@ def auger_on_bath(n_scr=1, weiss=False, pv=False):
     j = json.loads((F.OUT / "nio_delta_from_J_ULR.json").read_text())
     kdd, kpd = F.fpb_kappas("FP-B-JU-ci", name)
     arms = {"FP-B-JU-ci": (w["pd_h_L"], w["pd_V_dL"], {}),
-            "ch16o": F.dmft_chain_inputs(w, 16, spin=False, window=(-9.0, -1.75))}
+            "ch16o": F.dmft_chain_inputs(w, 16, spin=spin_bath, window=(-9.0, o_edge), hyb_file=hyb_file)}
+    if arms_only:
+        arms = {k: v for k, v in arms.items() if k in arms_only}
     out = {}
     for arm, (h_L, V_dL, extra) in arms.items():
         m = ai.mlft_setup(s["n_d"], w["pd_h_d"], h_L, V_dL, ini, fin, U_dd=j["U_dd"], U_pd=j["U_pd"], kappa=kdd,
@@ -239,14 +242,14 @@ def auger_on_bath(n_scr=1, weiss=False, pv=False):
         for a, ef, g in zip(amp, Ef, G, strict=True):
             if a > 1e-10:
                 mu += a * (g / (2 * np.pi)) / ((om - (ef - Ei[0])) ** 2 + (g / 2) ** 2)
-        np.savez(os.path.join(OUT, f"nio_auger_on_bath_{arm}{'_weiss' if weiss else ''}{('_pv' + ('l' if pv == 'l' else '')) if pv else ''}.npz"), omega=om, mu=mu)
+        np.savez(os.path.join(OUT, f"nio_auger_on_bath_{arm}{tag}{'_weiss' if weiss else ''}{('_pv' + ('l' if pv == 'l' else '')) if pv else ''}.npz"), omega=om, mu=mu)
         sc = F.score(name, om, mu)
         spl, rat = A.doublet(om, mu)
         br = amp > 1e-6 * amp.max()
         out[arm] = dict(r=sc["pearson_r"], split=spl, ratio=rat, dims=[len(st_i), len(st_f)],
                         Gamma_mean_bright=float(np.average(G[br], weights=amp[br])))
         print(arm, out[arm], flush=True)
-    with open(os.path.join(OUT, "nio_auger_on_bath%s%s.json" % ("_weiss" if weiss else "", ("_pv" + ("l" if pv == "l" else "")) if pv else "")), "w") as fh:
+    with open(os.path.join(OUT, "nio_auger_on_bath%s%s%s.json" % (tag, "_weiss" if weiss else "", ("_pv" + ("l" if pv == "l" else "")) if pv else "")), "w") as fh:
         fh.write(json.dumps(out, indent=1, default=float))
     return out
 
@@ -405,6 +408,11 @@ if __name__ == "__main__":
                           for k in (1, 3)],
      "scan_nb3": lambda: delta_scan(hyb_file="nio_dmft_hybridization_U6nb3.npz", tag="_U6nb3", spin=True,
                                     deltas=(3.45, 4.8, 6.0)),
+     "auger_nb3": lambda: auger_on_bath(hyb_file="nio_dmft_hybridization_U6nb3.npz", spin_bath=True, tag="_U6nb3s",
+                                        arms_only=("ch16o",)),
+     "auger_nb3_edges": lambda: [auger_on_bath(hyb_file="nio_dmft_hybridization_U6nb3.npz", spin_bath=True,
+                                               tag=f"_U6nb3s_e{-e:.2f}", arms_only=("ch16o",), o_edge=e)
+                                 for e in (-1.5, -2.0, -1.25, -2.5)],
      "hyb_u6": lambda: hyb(pkl="afm_U6.59J1.165.pkl", out="nio_dmft_hybridization_U6.npz"),
      "jcond_u6": lambda: exchange_condition(hyb_file="nio_dmft_hybridization_U6.npz", tag="_U6"),
      "scan_u6": lambda: (delta_scan(hyb_file="nio_dmft_hybridization_U6.npz", tag="_U6", deltas=(3.4, 4.8, 6.0, 7.0)),
