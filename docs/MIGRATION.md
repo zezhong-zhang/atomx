@@ -6,6 +6,18 @@ per-version summary.
 
 ## Unreleased
 
+### Embedded-cluster ligand-field methods (2026-12-22)
+
+New, additive: `atomx.embedding.ligand_field` (`d_d_excitations`, `free_ion`, `METHODS`,
+`list_methods`, `fit_d8_triplets`) over the PySCF engine `atomx.providers.pyscf_ligand_field`.
+States are symmetry-defined (D2h-pure components). The default method is `nevpt2-d` with the
+`accurate` basis (def2-QZVPP metal / def2-TZVP ligand); the larger-active-space methods raise
+`ProviderContractError` when the SA-CASSCF breaks cubic symmetry (C3 guard);
+`basis="fast"` is for screening and tests only. Non-convergence (ROHF, SA-CASSCF) and a failed
+Madelung check raise `ProviderContractError`; nothing falls back silently.
+`scripts/fp_nio_embedded_cluster.py` is now a CLI over the library (new output names
+`nio_ligand_field_*.json`; the earlier `nio_embedded_*.json` remain as recorded evidence).
+
 ### Optional declared-mask sparse row index (2026-10-16)
 
 `numerics.canonical_sparse.canonical_body_sparse(..., row_index="hash")`
