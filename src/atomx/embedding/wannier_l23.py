@@ -31,6 +31,7 @@ import numpy as np
 from atomx.embedding.abacus_hr import (  # noqa: F401
     RY_EV,
     fourier,
+    hr_sr_paths,
     lowdin_hk,
     parse_layout,
     read_csr,
@@ -96,8 +97,8 @@ def projected_wannier(run_dir, *, tm: str, with_oxygen: bool, kgrid=(6, 6, 6), n
     orb_dir = re.search(r"^\s*orbital_dir\s+(\S+)", (run_dir / "INPUT").read_text(), re.M)
     layout = parse_layout(run_dir / "STRU", orb_dir.group(1) if orb_dir else run_dir)
     lat = read_lattice(run_dir / "STRU")
-    HR = read_csr(out / "data-HR-sparse_SPIN0.csr")
-    SR = read_csr(out / "data-SR-sparse_SPIN0.csr")
+    hr_path, sr_path = hr_sr_paths(out)
+    HR, SR = read_csr(hr_path), read_csr(sr_path)
     ks = mp_grid(kgrid)
     Hl, _ = lowdin_hk(HR, SR, ks)
     E, U = np.linalg.eigh(Hl)
@@ -135,7 +136,7 @@ def projected_wannier(run_dir, *, tm: str, with_oxygen: bool, kgrid=(6, 6, 6), n
 def _n_occupied(out: Path, layout) -> int:
     """Doubly occupied band count from the pseudopotential valences in running_scf.log."""
     log = (out / "running_scf.log").read_text()
-    zval = [int(v) for v in re.findall(r"valence electrons\s*=\s*(\d+)", log)]
+    zval = [int(v) for v in re.findall(r"valence electrons\s*=\s*(\d+)", log, re.I)]   # v3.11: "Valence"
     species = list(dict.fromkeys(sp for sp, _ in layout.atoms))
     if len(zval) < len(species):
         raise ValueError("valence electron counts not found in running_scf.log")

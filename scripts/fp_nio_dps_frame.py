@@ -29,6 +29,7 @@ import numpy as np
 import scipy.sparse.linalg as spla
 
 from atomx.embedding import ab_initio_l23 as ai
+from atomx.embedding import abacus_hr as ah
 from atomx.embedding import wannier_l23 as wl
 
 RUN = Path(os.environ.get("FP_NIO_RUN", Path.home() / "data/dmft/nio_pm"))
@@ -54,7 +55,8 @@ def build(W=12.0, kgrid=(8, 8, 8), kfine=24, eta=0.08):
     out = next(RUN.glob("OUT.*"))
     orb = re.search(r"^\s*orbital_dir\s+(\S+)", (RUN / "INPUT").read_text(), re.M)
     layout = wl.parse_layout(RUN / "STRU", orb.group(1) if orb else RUN)
-    HR, SR = wl.read_csr(out / "data-HR-sparse_SPIN0.csr"), wl.read_csr(out / "data-SR-sparse_SPIN0.csr")
+    hr_path, sr_path = ah.hr_sr_paths(out)
+    HR, SR = wl.read_csr(hr_path), wl.read_csr(sr_path)
     ks = wl.mp_grid(kgrid)
     Hl, _ = wl.lowdin_hk(HR, SR, ks)
     E, U = np.linalg.eigh(Hl)
@@ -79,6 +81,11 @@ def build(W=12.0, kgrid=(8, 8, 8), kfine=24, eta=0.08):
     u, sv, vh = np.linalg.svd(A, full_matrices=False)
     Ao = u @ vh
     Hk = np.einsum("kni,kn,knj->kij", Ao.conj(), E, Ao, optimize=True)
+    # per-spin density matrix of the d Wannier functions (nspin 1), ABACUS dxy sign -> atomx cubic basis
+    sgn = np.asarray(ah.ABACUS_TO_CUBIC_SIGN, float)
+    rho_d = np.real(np.einsum("kn,kni,knj->ij", (ef > E).astype(float), Ao[:, :, 3:8].conj(), Ao[:, :, 3:8],
+                              optimize=True)) / len(ks)
+    rho_d = sgn[:, None] * rho_d * sgn[None, :]
     Hk = 0.5 * (Hk + Hk.conj().transpose(0, 2, 1)) - ef * np.eye(Hk.shape[1])
     rng = range(-4, 5)
     Rs = np.array([(a, b, c) for a in rng for b in rng for c in rng], float)
@@ -102,6 +109,8 @@ def build(W=12.0, kgrid=(8, 8, 8), kfine=24, eta=0.08):
     info = dict(n_bands=nb, E_F=float(ef), min_singular=float(sv.min()), mean_singular=float(sv.mean()), tenDq_hd=float(h_d.diagonal()[eg].mean() - h_d.diagonal()[t2].mean()),
                 eps_d=float(np.trace(h_d) / 5))
     info["host_bandwidth_ev"] = [float(eh.min()), float(eh.max())]
+    info["rho_d"] = rho_d.tolist()
+    info["n_d"] = float(2 * np.trace(rho_d))
     return om, gam, h_d, info
 
 
@@ -171,7 +180,8 @@ if __name__ == "__main__":
     for W in [float(x) for x in sys.argv[1:]] or [12.0, 13.0, 14.0]:
         t = time.time()
         om, gam, h_d, info = build(W)
-        np.savez(F.OUT / f"nio_dps_hybridization{TAG}_nb{W:g}.npz", om=om, gam=gam, h_d=h_d)
+        np.savez(F.OUT / f"nio_dps_hybridization{TAG}_nb{W:g}.npz", om=om, gam=gam, h_d=h_d,
+                 rho_d=np.asarray(info["rho_d"]))
         occ = om < 0
         info["V2_occ_eg_t2g"] = [float(gam[[0, 3]][:, occ].sum(1).mean() * 0.02), float(gam[[1, 2, 4]][:, occ].sum(1).mean() * 0.02)]
         info["V2_emp_eg_t2g"] = [float(gam[[0, 3]][:, ~occ].sum(1).mean() * 0.02), float(gam[[1, 2, 4]][:, ~occ].sum(1).mean() * 0.02)]

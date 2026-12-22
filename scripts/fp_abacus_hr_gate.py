@@ -26,31 +26,38 @@ def out_dir(run: Path) -> Path:
 
 def matrices(run: Path):
     out = out_dir(run)
-    hr = next(iter(sorted(out.glob("data-HR-sparse_SPIN0.csr")) or sorted(out.glob("*hrs1*.csr"))), None)
-    sr = next(iter(sorted(out.glob("data-SR-sparse_SPIN0.csr")) or sorted(out.glob("*srs1*.csr"))), None)
-    if hr is None or sr is None:
-        raise FileNotFoundError(f"no H(R)/S(R) csr in {out}: {sorted(p.name for p in out.iterdir())}")
+    hr, sr = ah.hr_sr_paths(out)
     return ah.read_csr(hr), ah.read_csr(sr), hr.name
 
 
 def abacus_eigs(run: Path):
+    """Irreducible k points (direct) and ABACUS eigenvalues (eV): kpoints + istate.info before
+    v3.11, KPT.info + eig_occ.txt from v3.11."""
     out = out_dir(run)
+    kfile = out / "kpoints" if (out / "kpoints").exists() else out / "KPT.info"
     ks = []
-    for ln in (out / "kpoints").read_text().splitlines():
+    for ln in kfile.read_text().splitlines():
         t = ln.split()
         if len(t) == 5 and t[0].isdigit():
             ks.append([float(x) for x in t[1:4]])
     eigs, cur = [], None
-    for ln in (out / "istate.info").read_text().splitlines():
-        if ln.strip().startswith("BAND"):
+    efile = out / "istate.info" if (out / "istate.info").exists() else out / "eig_occ.txt"
+    for ln in efile.read_text().splitlines():
+        t = ln.strip()
+        if t.startswith("BAND") or t.startswith("spin=") and "k-point=" in t:
             cur = []
             eigs.append(cur)
-        elif cur is not None and ln.strip() and ln.split()[0].isdigit():
-            cur.append(float(ln.split()[1]))
+        elif cur is not None and t and t.split()[0].isdigit():
+            cur.append(float(t.split()[1]))
     return np.array(ks), [np.array(e) for e in eigs]
 
 
 def fermi(run: Path) -> float:
+    hr = out_dir(run) / "hrs1_nao.csr"
+    if hr.exists():
+        m = re.search(r"E_Fermi\s*=\s*([-\d.eE+]+)\s*eV", hr.read_text()[:2000])
+        if m:
+            return float(m.group(1))
     txt = (out_dir(run) / "running_scf.log").read_text()
     m = re.findall(r"E_Fermi\s+[-\d.eE+]+\s+([-\d.eE+]+)", txt) or re.findall(r"EFERMI\s*=\s*([-\d.eE+]+)", txt)
     return float(m[-1]) if m else float("nan")

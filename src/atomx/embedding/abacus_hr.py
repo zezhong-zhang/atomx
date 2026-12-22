@@ -1,12 +1,18 @@
 """ABACUS LCAO real-space Hamiltonian -> k-space, Loewdin basis, correlated d projector.
 
-Input: ``data-HR-sparse_SPIN0.csr`` / ``data-SR-sparse_SPIN0.csr`` written with
-``out_mat_hs2 1`` (H in Ry, S dimensionless), plus STRU and the .orb files to
-recover the orbital layout.
+Input: the H(R)/S(R) pair written with ``out_mat_hs2 1`` (H in Ry, S dimensionless;
+``hr_sr_paths`` finds it), plus STRU and the .orb files to recover the orbital layout.
 
-CSR block format (ABACUS 3.7): header lines ``STEP``, ``Matrix Dimension``,
-``Matrix number``; then per R: ``Rx Ry Rz nnz``; if nnz > 0 three lines follow:
-values, column indices, row pointers (length N+1).
+CSR block format before v3.11 (``data-HR-sparse_SPIN0.csr`` / ``data-SR-sparse_SPIN0.csr``):
+header lines ``STEP``, ``Matrix Dimension``, ``Matrix number``; then per R: ``Rx Ry Rz nnz``;
+if nnz > 0 three lines follow: values, column indices, row pointers (length N+1).
+From v3.11 (``hrs1_nao.csr`` / ``sr_nao.csr``): a header with ``number of localized basis``
+and the lattice, then per R the same three arrays under ``# CSR values`` / ``# CSR column
+indices`` / ``# CSR row pointers``, wrapped over several lines (same values and units;
+NiO PBE H(k) spectra agree with v3.10 to 5e-6 eV).  Eigenvalues: ``istate.info`` before
+v3.11, ``eig_occ.txt`` from v3.11.  Hybrid-functional inputs were renamed in v3.11:
+``exx_hybrid_alpha`` / ``exx_hse_omega`` -> ``exx_erfc_alpha`` / ``exx_erfc_omega``
+(full-range Fock: ``exx_fock_alpha``).
 
 ABACUS LCAO orbital order: for each atom (in STRU order), for L = 0..Lmax,
 for each zeta N, for m in ABACUS order; for L = 2 the m order is
@@ -27,7 +33,16 @@ RY_EV = 13.605693122994
 
 
 def read_csr(path) -> dict:
-    lines = Path(path).read_text().split("\n")
+    """{R: dense matrix} from an ABACUS sparse H(R)/S(R) file (units as written: Ry for H).
+
+    Reads both the pre-3.11 layout (``data-HR-sparse_SPIN0.csr``: one line each of values,
+    column indices and row pointers after ``Rx Ry Rz nnz``) and the v3.11 layout
+    (``hrs1_nao.csr`` / ``sr_nao.csr``: a lattice header, then per R the three blocks under
+    ``# CSR values`` / ``# CSR column indices`` / ``# CSR row pointers``, wrapped over lines)."""
+    text = Path(path).read_text()
+    if "# CSR values" in text:
+        return _read_csr_v311(text)
+    lines = text.split("\n")
     i = 0
     dim = None
     out = {}
@@ -58,6 +73,59 @@ def read_csr(path) -> dict:
             out[R] = M
             continue
         i += 1
+    return out
+
+
+def hr_sr_paths(out) -> tuple[Path, Path]:
+    """H(R) and S(R) files of an ABACUS OUT.* directory: ``data-HR/SR-sparse_SPIN0.csr`` before
+    v3.11, ``hrs1_nao.csr`` / ``sr_nao.csr`` from v3.11 (both read by read_csr)."""
+    out = Path(out)
+    for hr, sr in (("data-HR-sparse_SPIN0.csr", "data-SR-sparse_SPIN0.csr"), ("hrs1_nao.csr", "sr_nao.csr")):
+        if (out / hr).exists() and (out / sr).exists():
+            return out / hr, out / sr
+    raise FileNotFoundError(f"no H(R)/S(R) csr pair in {out}")
+
+
+def _read_csr_v311(text: str) -> dict:
+    m = re.search(r"^\s*(\d+)\s*#\s*number of localized basis", text, re.M)
+    if m is None:
+        raise ValueError("v3.11 csr: no 'number of localized basis' header")
+    dim = int(m.group(1))
+    body = text[text.index("CSR Format"):]
+    body = body[body.index("\n", body.rindex("#---")) + 1:]   # after the format box
+    out, cur, block = {}, None, None
+    parts: dict = {}
+
+    def close():
+        if cur is None:
+            return
+        R, nnz = cur
+        M = np.zeros((dim, dim))
+        if nnz:
+            vals = np.array(parts["values"], float)
+            cols = np.array(parts["column"], int)
+            ptr = np.array(parts["row"], int)
+            if len(vals) != nnz or len(ptr) != dim + 1:
+                raise ValueError(f"v3.11 csr: inconsistent block at R={R}")
+            for r in range(dim):
+                sl = slice(ptr[r], ptr[r + 1])
+                M[r, cols[sl]] = vals[sl]
+        out[R] = M
+
+    for ln in body.split("\n"):
+        t = ln.strip()
+        if not t:
+            continue
+        if t.startswith("#"):
+            block = "values" if "values" in t else "column" if "column" in t else "row" if "row" in t else block
+            continue
+        tok = t.split()
+        if block in (None, "row") and len(tok) == 4 and (cur is None or len(parts.get("row", [])) == dim + 1):
+            close()
+            cur, block, parts = (tuple(int(x) for x in tok[:3]), int(tok[3])), None, {"values": [], "column": [], "row": []}
+            continue
+        parts[block].extend(tok)
+    close()
     return out
 
 

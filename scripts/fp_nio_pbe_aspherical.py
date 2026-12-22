@@ -48,9 +48,11 @@ def radial():
     return r, ud2, rho_core
 
 
-def compute(n_ang=590):
-    w = F.wannier_inputs("NiO")
-    rho5 = np.real(np.asarray(w["pd_rho"]))      # per spin
+def xc_matrix(rho5, xc="PBE,PBE", n_ang=590):
+    """Traceless <d_m| v_xc^asph |d_m'> (eV) of the semilocal functional ``xc`` (libxc via pyscf; for a
+    range-separated hybrid such as "HSE06" this is its semilocal part only) for the per-spin d density
+    matrix rho5 on the atomic Ni2+ 3d radial function + core density."""
+    rho5 = np.real(np.asarray(rho5))
     r, ud2, rho_core = radial()
     keep = (r > 1e-4) & (r < 12.0)
     r, ud2, rho_core = r[keep], ud2[keep], rho_core[keep]
@@ -72,7 +74,7 @@ def compute(n_ang=590):
         n = ncore[i] + R2[i] * A
         grad = (dncore[i] + dR2[i] * A)[:, None] * u + R2[i] * gradA_ang / r[i]
         sigma = (grad ** 2).sum(1)
-        exc, vxc, _, _ = libxc.eval_xc("PBE,PBE", np.vstack([n, grad.T]), spin=0, deriv=1)
+        exc, vxc, _, _ = libxc.eval_xc(xc, np.vstack([n, grad.T]), spin=0, deriv=1)
         vrho, vsig = vxc[0], vxc[1]
         vbar = (wa * vrho).sum() / wa.sum()
         for a in range(5):
@@ -87,7 +89,13 @@ def compute(n_ang=590):
     # the angular-average subtraction removes the spherical vrho; the vsigma term of a spherical
     # potential has no l=2,4 structure in the d block -> remove the trace (spherical part) as well
     Mxc = Mxc * CA.HA                              # libxc works in hartree
-    Mxc = Mxc - np.trace(Mxc) / 5 * np.eye(5)
+    return Mxc - np.trace(Mxc) / 5 * np.eye(5), (ud2 * wr).sum(), (wa * P[0] ** 2).sum()
+
+
+def compute(n_ang=590):
+    w = F.wannier_inputs("NiO")
+    rho5 = np.real(np.asarray(w["pd_rho"]))      # per spin
+    Mxc, norm_ud2, y0y0 = xc_matrix(rho5, "PBE,PBE", n_ang)
     ini, _ = F.ion_integrals("Ni2+")
     MH = np.real(ai.multipole_mean_field(rho5, ini.F2dd, ini.F4dd, exchange=False))
     MHF = np.real(ai.multipole_mean_field(rho5, ini.F2dd, ini.F4dd, exchange=True))
@@ -98,8 +106,8 @@ def compute(n_ang=590):
         d = np.diag(M)
         return float(d[[0, 3]].mean() - d[[1, 2, 4]].mean())
 
-    out = {"n_ang": n_ang, "norm_check_int_ud2": float((ud2 * wr).sum()),
-           "angular_check_Y0Y0": float((wa * P[0] ** 2).sum()),
+    out = {"n_ang": n_ang, "norm_check_int_ud2": float(norm_ud2),
+           "angular_check_Y0Y0": float(y0y0),
            "M_xc_PBE": Mxc.tolist(), "M_H": MH.tolist(), "M_PBE": (MH + Mxc).tolist(),
            "eg_minus_t2g_eV": {"xc_PBE": tenDq(Mxc), "Hartree": tenDq(MH), "PBE = H + xc": tenDq(MH + Mxc),
                                "HF (bare F)": tenDq(MHF), "HF (kappa F, aDC used before)": tenDq(MHFk)}}
