@@ -14,6 +14,7 @@ bind claims to their original source and inputs.
 - [Verification](VERIFICATION.md): scientific claims, reference sources and test gates.
 - [Testing](TESTING.md): test organization and commands.
 - [NIST reference data and periodic atlas](NIST_SPECTRUM_ATLAS.md): read-only export, state matching, remote snapshot and historical coverage limits.
+- [ABACUS × atomx L2,3 XAS/RIXS](reports/atomx_abacus_xas_rixs_2026_12_22/report.pdf): 中文 PDF，联动流程、2026-12-22 精度快照与实验对齐建议；持续更新的详细记录见 [FP_XAS_L23_zh.md](FP_XAS_L23_zh.md).
 - [Theory–NIST comparison](THEORY_NIST_COMPARISON.md): state matching, uncertainty and interpretation.
 - [Laser/EUV source and experimental alignment](EUV_SOURCE_MODEL.md): explicit multi-charge EOS/continua, finite resonance/kinetic energy closure, native adjacent-CI PI/RR/Auger/direct EII, independently qualified bound model-QED composition, balanced Sn thresholds, layered radiation, Drude waves, smooth-flow dynamics and failed optical/EUV/CE experimental gates.
 - [Native MCDHF→RCI and Yb⁺](yb_mcdhf_rci_2026_10_11/README.md): current atomic-structure direction, five-target stationarity, balanced core–valence physics and exact radial action reuse.

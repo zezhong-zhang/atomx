@@ -1,0 +1,334 @@
+\documentclass[UTF8,fontset=none,a4paper,11pt]{ctexart}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,tabularx,array,graphicx,xcolor,tikz,fancyvrb,enumitem,caption,float}
+\usetikzlibrary{arrows.meta,positioning}
+\setCJKmainfont{Noto Serif CJK SC}[BoldFont=Noto Serif CJK SC Bold,ItalicFont=Noto Serif CJK SC]
+\setCJKsansfont{Noto Sans CJK SC}\setCJKmonofont{Noto Sans Mono CJK SC}
+\definecolor{ink}{HTML}{1f4e79}
+\usepackage[colorlinks,linkcolor=ink,urlcolor=ink,citecolor=ink]{hyperref}
+\usepackage{xurl}
+\ctexset{section/format=\Large\bfseries\color{ink}\raggedright,subsection/format=\large\bfseries\raggedright}
+\setlist{nosep,leftmargin=1.6em}\captionsetup{font=small,labelfont=bf}
+\renewcommand{\arraystretch}{1.18}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\DeclareRobustCommand{\f}[1]{\nolinkurl{#1}}
+\newcommand{\eV}{\ensuremath{\,\mathrm{eV}}}
+\newcommand{\tT}{\ensuremath{{}^3T_2}}
+\emergencystretch=3em
+\title{\bfseries\color{ink}atomx 与 ABACUS 联动计算 L$_{2,3}$ 边 XAS/RIXS\\[4pt]\large 实现方法、当前精度，以及物理实现与实验数据库的对齐建议}
+\author{}\date{2026 年 12 月 22 日\quad 代码版本 \texttt{da34a779}}
+\pagestyle{plain}\begin{document}\maketitle
+
+\section{结论}
+\begin{enumerate}
+\item \textbf{链路已经打通。}ABACUS 给出晶体的 $H(\mathbf R)$、$S(\mathbf R)$，atomx 把它变成 3d 晶体场和配体杂化，再加上 atomx 自己算的原子积分、$2p$ 自旋轨道耦合和俄歇宽度，用多体对角化得到 XAS 和 RIXS。谱的计算不对固体实验谱拟合参数；比较时只允许一个整体能量平移。
+\item \textbf{XAS 明显好于对照方法，但还没有达到实验精度。}四种氧化物的相关系数 $r$ 为 0.96--0.98（各自的最佳设定），OCEAN 为 0.81--0.85。而同一次实验的两个电子产额通道之间 $r$ 为 0.997--0.9999，差距仍然可见。
+\item \textbf{RIXS 的核心矛盾在 NiO 的 $10Dq$。}能复现 XAS L$_2$ 双峰的模型，d--d 激发能偏低 0.26--0.44\eV；d--d 能量正确的模型，L$_2$ 双峰间距偏大。目前没有一个模型同时满足两者。
+\item \textbf{实验数据是另一个瓶颈。}本地约 4000 个 XDI 文件里没有找到可用的 3d 金属 L$_{2,3}$ 谱；能用的只有 NIMS 原始数据中的 4 条，RIXS 则一条数字化曲线都没有，只有文献峰位。
+\end{enumerate}
+\textbf{建议的顺序：}先完成与 HSE 一致的双计数，判定 $10Dq$ 问题；同时把实验数据整理成带分辨率、几何和许可信息的基准集；然后冻结模型，在没有参与过调试的 MnO、CoO 上盲测。在这之前不建议继续增加 NiO 的模型变体。
+
+\section{分工与数据流}
+分工的依据是：DFT 擅长晶格环境（能带、杂化、晶体场），但单粒子图像里没有多重态；开壳层 3d 和 $2p$ 芯空穴的多体问题由 atomx 处理。
+\begin{center}
+\begin{tikzpicture}[font=\small,node distance=5mm and 9mm,
+ b/.style={draw=ink,rounded corners=2pt,align=center,text width=4.1cm,minimum height=1.25cm,inner sep=4pt},
+ a/.style={-{Latex},ink,thick}]
+\node[b](dft){\textbf{ABACUS（LCAO）}\\PBE 或 HSE06 自洽\\输出 $H(\mathbf R),S(\mathbf R)$};
+\node[b,right=of dft](wan){\textbf{投影 Wannier}\\Löwdin 正交化\\TM\,3d、O\,2p（可加 4s4p）};
+\node[b,right=of wan](cl){\textbf{簇单体参数}\\$h_d,\;h_L,\;V_{dL}$\\或杂化函数 $\Delta(\omega)$};
+\node[b,below=9mm of dft](at){\textbf{atomx 原子计算}\\$F^k,G^k,\zeta_{2p},\zeta_{3d}$\\CI 约化因子 $\kappa$};
+\node[b,below=9mm of wan](au){\textbf{atomx 俄歇宽度}\\按能级分辨的 $\Gamma$};
+\node[b,below=9mm of cl](ed){\textbf{多体簇哈密顿量}\\$2p^6d^n$ 与 $2p^5d^{n+1}$\\加入 $U,\Delta^*$ 与交换场};
+\node[b,below=9mm of ed](sp){\textbf{XAS / RIXS}\\Lanczos 连分式\\Kramers--Heisenberg};
+\node[b,left=of sp](ex){\textbf{实验比较}\\同一评分规则\\同一仪器展宽};
+\draw[a](dft)--(wan);\draw[a](wan)--(cl);\draw[a](cl)--(ed);
+\draw[a](at.south)--++(0,-3mm)-|([xshift=-9mm]ed.south);\draw[a](au)--(ed);\draw[a](ed)--(sp);\draw[a](sp)--(ex);
+\end{tikzpicture}
+\end{center}
+
+\section{第一步：ABACUS 计算}
+\subsection{输入与输出}
+使用 LCAO 基组，关键是写出实空间矩阵。结构、赝势和轨道文件必须与后处理读取的一致。
+\begin{Verbatim}[fontsize=\small,frame=single,rulecolor=\color{ink}]
+calculation   scf          basis_type    lcao
+ecutwfc       100          scf_thr       1.0e-7
+nspin         1            out_mat_hs2   1      # 写出 H(R)、S(R)
+# HSE06 时另加（v3.11 的参数名）：
+dft_functional hse
+exx_erfc_alpha 0.25        exx_erfc_omega 0.11
+\end{Verbatim}
+\begin{table}[H]\small\centering
+\begin{tabularx}{\linewidth}{lYY}\toprule
+内容 & v3.11 之前 & v3.11 起\\\midrule
+$H(\mathbf R)$（Ry） & \f{data-HR-sparse_SPIN0.csr} & \f{hrs1_nao.csr}\\
+$S(\mathbf R)$ & \f{data-SR-sparse_SPIN0.csr} & \f{sr_nao.csr}\\
+本征值 & \f{istate.info} & \f{eig_occ.txt}\\
+HSE 参数 & \f{exx_hybrid_alpha}、\f{exx_hse_omega} & \f{exx_erfc_alpha}、\f{exx_erfc_omega}\\\bottomrule
+\end{tabularx}
+\caption{\f{abacus_hr.hr_sr_paths} 和 \f{read_csr} 会自动识别两种格式。}
+\end{table}
+
+\subsection{必须先过的检查}
+\f{scripts/fp_abacus_hr_gate.py} 用写出的矩阵重新求本征值，并与 ABACUS 自己的本征值比较，要求 O\,2p/3d 窗口内误差不超过 0.01\eV。今天在 v3.10 和 v3.11 的 NiO PBE 结果上各取 10 个 $k$ 点重跑，最大误差都是 $7\times10^{-6}\eV$，通过。对杂化泛函，这一步还能确认 $H(\mathbf R)$ 里确实包含 Fock 项。
+
+\subsection{运行上的注意点}
+\begin{itemize}
+\item HSE 每个 MPI 进程约占 10\,GB。2 原子 NiO、$8^3$ 网格用 2 进程 $\times$ 8 线程；8 进程会占到约 79\,GB。
+\item ABACUS 的 $d_{xy}$ 与 atomx 立方基符号相反，\f{abacus_cf.ABACUS_TO_CUBIC_SIGN} 已处理。立方对称下看不出错误，低对称晶体（金红石、刚玉、CuO）会把晶体场算乱。
+\item 非磁性 PBE 中 CuO 是金属，d-only 投影会退化，需要改用 p--d 模型再降维。
+\end{itemize}
+
+\section{第二步：从 $H(\mathbf R)$ 到簇参数}
+先做傅里叶变换和 Löwdin 正交化：
+\[
+H(\mathbf k)=\sum_{\mathbf R}e^{2\pi i\mathbf k\cdot\mathbf R}H(\mathbf R),\qquad
+\tilde H(\mathbf k)=S^{-1/2}(\mathbf k)\,H(\mathbf k)\,S^{-1/2}(\mathbf k).
+\]
+然后以占据密度的自然轨道作试探函数做一次性投影，得到 TM\,3d 与 O\,2p 的 Wannier 哈密顿量（\f{wannier_l23.projected_wannier}）。吸收原子到周围 O\,2p 的跃迁矩阵做奇异值分解 $V=U\Sigma W^\dagger$，把所有配体轨道压缩成 5 个对称配体轨道（\f{cluster_one_body}）：
+\[
+V_{dL}=U\Sigma U^\dagger,\qquad h_L=L^\dagger H_{pp}L,\qquad L=WU^\dagger .
+\]
+NiO 得到 $V_{e_g}=2.12\eV$、$V_{t_{2g}}=1.20\eV$，Haverkort 等人为 2.06 和 1.21\eV\cite{haverkort}。
+
+配体有三种处理方式，按精度需要选择：
+\begin{table}[H]\small
+\begin{tabularx}{\linewidth}{lYY}\toprule
+模型 & 晶格信息 & 适用与限制\\\midrule
+d-only（FP-A、FP-Aci） & 只取 d Wannier 的晶体场 $h_d$ & 最便宜；共价性已折叠进晶体场，没有电荷转移卫星\\
+单层配体（FP-B） & $h_d,h_L,V_{dL}$ & 有电荷转移；需要确定双计数或 $\Delta$\\
+DMFT 浴链 & $\Delta(\omega)$ 离散成 Lanczos 链 & 包含 O\,2p 带宽和自旋极化；目前只对 NiO 完成\\\bottomrule
+\end{tabularx}
+\caption{三类簇模型。}
+\end{table}
+
+\section{第三步：atomx 的多体谱}
+\subsection{哈密顿量与参数来源}
+\[
+H=\sum h_d\,d^\dagger d+\sum h_L\,L^\dagger L+\sum\left(V_{dL}\,d^\dagger L+\mathrm{h.c.}\right)
++H_{dd}(F^k)+H_{pd}(F^k,G^k)+\zeta_{3d}\,\mathbf l\cdot\mathbf s+\zeta_{2p}\,\mathbf l\cdot\mathbf s .
+\]
+\begin{table}[H]\small
+\begin{tabularx}{\linewidth}{lY}\toprule
+参数 & 来源\\\midrule
+$F^k,G^k$ & Dirac--Fock 径向积分，初态和芯空穴末态分别计算\\
+$\kappa$（约化因子） & 相对论 CI。Ni$^{2+}$ 得 0.823，NIST 自由离子能级拟合为 0.821；Ti$^{2+}$ 为 0.768 与 0.767。Fe$^{3+}$ 尚未收敛（0.904 与 0.847）\\
+$\zeta_{2p}$ & 两种 $2p$ 空穴分别自洽求总能差，再加 Breit。NiO 的 L$_2$--L$_3$ 间距 17.08\eV，实验 17.04\\
+$U_{dd}$ & 线性响应得 6.07\eV\\
+$U_{pd}$ & $U_{dd}F^0_{pd}/F^0_{dd}=8.50\eV$，假设两者屏蔽比例相同\\
+$\Delta^*$ & 令双格点 Ni--O--Ni 簇的超交换等于 PBE+$U$ 的 $J_2=17.9$\,meV，得 4.669\eV\\
+$\Gamma$ & 按能级计算的俄歇宽度，末态含一个屏蔽电子\\\bottomrule
+\end{tabularx}
+\caption{NiO 最完整模型的参数来源。$U$ 与磁构型总能用 Quantum ESPRESSO 计算，所以这条链目前并不只依赖 ABACUS。}
+\end{table}
+
+\subsection{谱公式}
+XAS 对热占据的初态求和，用 Lanczos 连分式避免求全部末态（\f{l23_spectrum}）：
+\[
+I(\omega)=-\frac1\pi\,\mathrm{Im}\sum_{g,q}p_g\,
+\langle g|T_q^\dagger\,\frac{1}{\omega+E_g-H_f+i\Gamma/2}\,T_q|g\rangle .
+\]
+RIXS 用 Kramers--Heisenberg 公式，芯空穴传播子中的 $\Gamma$ 可以是矩阵（\f{rixs_map}、\f{rixs_lanczos}）：
+\[
+I(\omega_{\rm in},\varepsilon)=\sum_{g,q,q'}p_g\sum_f
+\left|\langle f|T_{q'}^\dagger\frac{1}{\omega_{\rm in}+E_g-H_f+i\Gamma/2}T_q|g\rangle\right|^2
+\delta(\varepsilon-E_f+E_g).
+\]
+当前对入射和出射偏振做非相干求和，因此\textbf{能量位置可以比较，不同几何下的强度还不能比较}。
+
+\subsection{运行方法}
+\begin{Verbatim}[fontsize=\small,frame=single,rulecolor=\color{ink}]
+# 0. 检查 ABACUS 输出
+python scripts/fp_abacus_hr_gate.py RUN_DIR
+# 1. TiO2、Fe2O3、CuO 的 ABACUS 计算（需要 pymatgen 环境）
+python scripts/fp_xas_abacus.py
+# 2. 原子积分，再算四种氧化物的 XAS 并与实验评分
+python scripts/fp_xas_atomic.py
+python scripts/fp_xas_atomx.py FP-Aci
+# 3. NiO 的 RIXS（d-only 与单层配体模型）
+python scripts/fp_rixs_nio.py
+# 4. NiO：DMFT 浴、俄歇宽度、补齐交换场，同时给出 XAS 和 RIXS
+python scripts/fp_nio_dmft_aim.py repro_j
+\end{Verbatim}
+这些脚本依赖本机的运行目录（写在 \f{fp_xas_atomx.SYSTEMS} 等处），换机器前要先改路径。第 4 步还需要已收敛的 DMFT 结果。
+
+\section{当前精度}
+\subsection{XAS}
+\begin{figure}[H]\centering\includegraphics[width=.97\linewidth]{figures/xas.pdf}
+\caption{四种氧化物的 L$_{2,3}$ XAS，由已保存的谱重新评分绘制。各图的 atomx 模型不同，见图例。Fe$_2$O$_3$ 和 CuO 用常数宽度；CuO 换成俄歇宽度后 $r$ 为 0.964。实验：立命馆 SR 中心 BL-11，NIMS MDR。}\end{figure}
+\begin{table}[H]\small\centering
+\begin{tabular}{lccccc}\toprule
+ & \multicolumn{3}{c}{理论与实验（PEY）的 $r$} & \multicolumn{2}{c}{实验自身的 $r$}\\\cmidrule(lr){2-4}\cmidrule(lr){5-6}
+氧化物 & FEFF10 & OCEAN & atomx（俄歇宽度） & PEY 与 TEY & PEY 与 PFY\\\midrule
+TiO$_2$ & 0.458 & 0.845 & 0.962 & 0.9973 & 0.894\\
+$\alpha$-Fe$_2$O$_3$ & 0.851 & 0.837 & 0.967 & 0.9982 & 0.805\\
+NiO & 0.613 & 0.833 & 0.976 & 0.9995 & 0.784\\
+CuO & 0.016 & 0.806 & 0.964 & 0.9999 & 0.872\\\bottomrule
+\end{tabular}
+\caption{atomx 一列是 d-only 模型加屏蔽末态俄歇宽度（\f{scoreboard_nscr1.json}）。TiO$_2$ 另含能带离域宽度，NiO 另含交换场。PFY 受自吸收影响，不用于评分。}
+\end{table}
+
+\textbf{$r$ 不能单独作为精度指标。}评分假设仪器分辨率为 0.2\eV，但 BL-11 的实际值没有核实。只把这个假设改成 0.6\eV，图 1 中 CuO 模型的 $r$ 就从 0.867 升到 0.962，NiO 从 0.971 升到 0.985，物理模型并没有变。Cu 的计算俄歇宽度又比 Krause--Oliver 汇编值\cite{ko}高约 24\%，所以 CuO 的高分里可能有误差抵消。
+
+\subsection{NiO：XAS 与 RIXS 的矛盾}\label{s:nio}
+\begin{table}[H]\small\centering
+\begin{tabular}{lcccccc}\toprule
+ & \multicolumn{2}{c}{XAS 的 L$_2$ 双峰} & \multicolumn{3}{c}{RIXS d--d 偏差（eV）} & 自旋翻转\\\cmidrule(lr){2-3}\cmidrule(lr){4-6}
+模型 & 间距 (eV) & 强度比 & 1.1 & 1.8 & 3.0 & (eV)\\\midrule
+d-only + 交换场 & 1.24 & 1.27 & $-0.09$ & $+0.02$ & $-0.01$ & 0.133\\
+DMFT 浴，不扣非球形项 & \textbf{0.98} & \textbf{0.79} & $-0.32$ & $-0.44$ & $-0.26$ & 0.106\\
+DMFT 浴，扣 PBE 非球形项 & 0.98 & 0.75 & $-0.22$ & $-0.31$ & $-0.12$ & 0.106\\
+DMFT 浴，扣 HF 非球形项 & 0.96 & 0.68 & $+0.02$ & $+0.16$ & $+0.24$ & 0.106\\\midrule
+实验 & 1.02 & 0.82 & \multicolumn{3}{c}{判据 $\pm0.15$} & 0.125\\\bottomrule
+\end{tabular}
+\caption{d--d 锚点取自 Ghiringhelli 等\cite{ghir}和 Chiuzbaian 等\cite{chiu}。提高 $10Dq$ 能改善 RIXS，却使 L$_2$ 强度比单调下降。}
+\end{table}
+\begin{figure}[H]\centering\includegraphics[width=.95\linewidth]{figures/rixs.pdf}
+\caption{NiO L$_3$ 共振 RIXS 的计算结果，灰带为实验锚点 $\pm0.15\eV$。每条谱按 0.5\eV 以上的最高峰归一化，弹性峰已截断。图中没有实验曲线，因为本地没有数字化的 RIXS 数据。}\end{figure}
+
+\subsection{$10Dq$ 问题目前查到哪里}
+\begin{figure}[H]\centering\includegraphics[width=.95\linewidth]{figures/tendq.pdf}
+\caption{不同单体输入下 NiO 的第一个 d--d 激发能（16 个能带的窗口；混合框架一行除外）。}\end{figure}
+\begin{itemize}
+\item HSE 使占据的 $e_g$ 杂化强度 $V^2$ 增大约 50\%，$E(\tT)$ 因此提高约 0.3--0.4\eV。PBE 杂化偏弱是原因之一，但单靠它到不了 1.1\eV。
+\item 直接使用 HSE 的 d 能级会超出到 1.86\eV。合理的解释是局域交换被算了两次：HSE 的 Fock 项算一次，簇的 $F^2,F^4$ 又算一次。这一点还没有定量验证。
+\item 对应的双计数脚本 \f{fp_nio_hse_aspherical.py} 已写好，判据也已写在脚本中。它需要的 v3.11 HSE 计算在本文写作时仍在运行，所以\textbf{这里没有该结果}。
+\end{itemize}
+
+\section{建议一：继续发展物理实现}
+\subsection{第一优先：判定 NiO 的 $10Dq$}\label{s:dq}
+待扣除的 d 壳层非球形势为
+\[
+M_{\rm HSE}=M_{\rm H}+M_{xc}^{\text{HSE06 半局域部分}}+0.25\,K_{\rm SR},\qquad h_d\to h_d-M_{\rm HSE}.
+\]
+验收沿用已声明的规则：$E(\tT)=1.1\pm0.15\eV$，并且三种能带窗口给出一致的结论。两种结果都有明确的下一步：
+\begin{itemize}
+\item \textbf{通过：}用同一个 d+p+s 框架重算 $\Delta^*$、浴、XAS 和 RIXS，要求 L$_2$ 双峰和三个 d--d 锚点\emph{同时}达标。只有 $\tT$ 达标不算解决。
+\item \textbf{不通过：}说明“静态双计数加局域簇”的结构不够。这时应在同一框架内用 DMFT 自能处理价带顶通道，而不是再换一种扣除公式。
+\end{itemize}
+另外应比较两种 d 轨道定义（不同投影窗口）。混合框架与 ABACUS 投影 d 分别给出 0.96 和 1.4--1.6\eV，投影选择本身就是误差来源，应作为误差条报告。
+
+\subsection{第二优先：让 RIXS 强度可以与实验比较}
+\begin{enumerate}
+\item \textbf{偏振与散射几何。}先保留复振幅 $A_{fg}^{q'q}$，再与入射、出射偏振矢量收缩，最后取模平方。检验：对所有方向平均后应回到现有的各向同性结果。
+\item \textbf{自吸收。}用同一模型的 XAS 计算入射和出射吸收，作为正演的一部分，不去“修正”实验谱。
+\item \textbf{入射能量图。}比较整张 $\omega_{\rm in}$--能量损失图，用来区分拉曼型 d--d 峰和荧光型信号。单一入射能量不足以约束 $\Delta$ 和杂化。
+\item \textbf{动量依赖。}目前磁振子能量来自线性自旋波，与簇谱是分开算的；[110] 方向 $Q=0.7$\,\AA$^{-1}$ 处为 102\,meV，实验为 97--110\,meV\cite{nag,peaxis}。下一步要给出随 $\mathbf q$ 变化的强度。
+\end{enumerate}
+
+\subsection{第三优先：展宽与参数来源}
+\begin{itemize}
+\item \textbf{宽度：}先拿到真实仪器分辨率，再查 Ni、Cu 俄歇宽度偏高 15--24\% 的原因。顺序不能反，否则两种展宽会互相掩盖。
+\item \textbf{$U$ 与屏蔽：}用约束 RPA 分别给出 $U_{dd}$ 和 $U_{pd}$，取代“屏蔽比例相同”的假设。L$_2$ 双峰对 $U_{pd}-U_{dd}$ 很敏感。
+\item \textbf{Fe$^{3+}$：}$\kappa$ 未收敛，扩大 d 关联空间几乎无效，应检验 $3p\to3d$ 芯极化的高阶贡献。
+\item \textbf{磁性：}ABACUS 输入改为自旋极化后，要避免与 Weiss 场、浴的交换场重复计入。
+\end{itemize}
+
+\subsection{工程上需要补的三件事}
+\begin{enumerate}
+\item \textbf{把 ABACUS 做成正式接口。}现在的联动由脚本和固定路径组成，尚未接入 \f{ElectronicStructureProvider}。接口应携带版本、泛函、赝势和轨道哈希、$k$ 网格、单位、轨道顺序与相位，并把本征值检查设为强制步骤。
+\item \textbf{合并两套谱学实现。}\f{core_spectra} 与 \f{ab_initio_l23} 现在本征值一致，应选定后者作为生产路径，前者保留为独立校验。
+\item \textbf{重算旧基线。}\f{core_spectra} 的角向约定在 12 月 21 日修复（\f{f58a2457}），而路线图 P0 的 NiO 基线（d--d 1.36\eV，分支比 1.53）生成于 11 月 18 日。依赖该模块的 P0--P4 数字应重跑后再引用。
+\end{enumerate}
+
+\section{建议二：与实验数据库对齐}
+\subsection{现有数据}
+\begin{table}[H]\small
+\begin{tabularx}{\linewidth}{lrY}\toprule
+来源（本地副本） & XDI 文件 & 覆盖 3d 金属 L$_{2,3}$ 边的情况\\\midrule
+NIMS MDR（已转换） & 3357 & 2 个命中，能量列为 1--1010，样品标为有机物，判断为转换错误\\
+XASLIB / XASDB-IHEP & 387 / 147 & 无\\
+EELSDB & 20 & 1 个命中，实为金刚石的宽范围扫描\\
+NIMS 原始 \f{.dat} & --- & \textbf{4 条可用}：TiO$_2$、$\alpha$-Fe$_2$O$_3$、NiO、CuO\\
+RIXS & 0 & 只有写在脚本里的文献峰位\\\bottomrule
+\end{tabularx}
+\caption{按能量范围普查的结果。加拿大库的 542 个文件未纳入这次普查，Zenodo 下载件只按文件名检查过。}
+\end{table}
+也就是说，现有大库以 K 边为主，对本方法帮助有限。应当\textbf{定向补充少量高质量的 L 边数据}，而不是扩大总量。
+
+\subsection{每条记录必须包含的信息}
+\begin{table}[H]\small
+\begin{tabularx}{\linewidth}{lY}\toprule
+类别 & 字段\\\midrule
+身份 & DOI 或来源、文件哈希、许可、原始/数字化/仅峰位\\
+样品 & 化学式、晶体结构（对应 ABACUS 输入）、单晶/粉末/薄膜、温度、磁有序\\
+测量 & 吸收边、探测方式（TEY、PEY、PFY）、$I_0$、能量标定方法\\
+分辨率 & 数值、半高宽或标准差、\emph{如何测得}；缺失时记为“未知”，不填默认值\\
+RIXS 几何 & 入射能量及其在 XAS 上的位置、入射角、$2\theta$、偏振、$\mathbf q$、弹性线位置\\
+处理 & 背景、归一化、是否做过自吸收修正；原始列始终保留\\\bottomrule
+\end{tabularx}
+\caption{建议的最小元数据。}
+\end{table}
+XAS 字段可以对应 NeXus 的 \f{NXxas}\cite{nxxas}，其定义仍在变化，需要固定版本。我没有查到 RIXS 的对应标准（一次检索，不算定论），可以先用自定义结构并预留映射。
+
+\subsection{比较方式：把理论变成“测量结果”}
+现在的做法是从实验中减去 2:1 台阶，再与理论比较，这会在连续区产生负值；NiO 的平方残差约 39\% 就来自这一区域。建议反过来，让理论经过正演后与原始数据比较：
+\[
+y_{\rm model}(E)=a\left[R_\sigma * \left(I_{\rm th}(E-\delta)+I_{\rm cont}(E-\delta)\right)\right]_{\text{自吸收}}+b_0+b_1E .
+\]
+$a,\delta,b_0,b_1$ 是允许调整的测量参数，$\sigma$ 只能在实测误差内变化。$10Dq$、$U$、$\Delta$、$\kappa$ 等物理参数\textbf{不得}在这一步调整。如果要反演物理参数，应另设任务，并与第一性预测分开报告。
+
+\subsection{指标与判据}\label{s:crit}
+下表是建议的初始判据，需在盲测前确认并冻结：
+\begin{table}[H]\small
+\begin{tabularx}{\linewidth}{lYY}\toprule
+量 & 指标 & 建议判据\\\midrule
+XAS 峰位 & 相对 L$_3$ 主峰的能量 & 偏差 $\le0.15\eV$\\
+NiO L$_2$ 双峰 & 间距；强度比 & $1.02\pm0.10\eV$；$0.82\pm0.06$（沿用已有判据）\\
+XAS 强度 & 分支比 & 偏差不超过 PEY--TEY 差异的 2 倍\\
+整体线形 & 残差与实验重复性之比；$r$ 仅作参考 & 逐版本下降，并给出随 $\sigma$ 变化的曲线\\
+RIXS d--d & 三个锚点能量 & 全部 $\pm0.15\eV$（沿用已有判据）\\
+RIXS 强度 & 同一几何下的峰强比 & 偏振功能完成后再设定\\\bottomrule
+\end{tabularx}
+\caption{每个数字应同时给出实验误差、数值收敛误差和模型误差（投影窗口、泛函、$U$）。}
+\end{table}
+
+\subsection{数据分组与补充目标}
+\begin{itemize}
+\item \textbf{开发集：}NiO。它已经经历了几十种模型变体的比较，不能再用来证明预测能力。
+\item \textbf{验证集：}TiO$_2$、$\alpha$-Fe$_2$O$_3$、CuO，用于选择展宽等通用规则。
+\item \textbf{盲测集：}MnO（$d^5$）和 CoO（$d^7$），与 NiO 同为岩盐结构，适合检验电子数变化。先提交计算输入和预测的哈希，再打开实验谱。
+\end{itemize}
+RIXS 数据的获取顺序：
+\begin{enumerate}
+\item 已公开的数据：Fabbris 等人在 Zenodo 发布了 La$_4$Ni$_3$O$_{10}$ 和 La$_4$Ni$_3$O$_8$ 的 Ni L 边 RIXS\cite{fabbris}。体系较复杂，先用来打通数据格式和正演，不用来判断 NiO 模型。
+\item NiO 高分辨数据：Nag 等人的工作\cite{nag}分辨率约 45\,meV，最适合检验自旋翻转和 d--d 峰。我没有找到公开的原始数据，建议向作者索取。
+\item 暂时拿不到时，可从论文图中数字化曲线，标明误差，仅用于峰位比较。
+\end{enumerate}
+NIMS 数据的许可标注需要逐条核实：仓库文档记为 CC-BY-NC-SA，而检索结果对部分 NiO 记录显示为 CC BY 4.0。核实前继续不把原始数据放入仓库。
+
+\section{执行顺序}
+\begin{table}[H]\small
+\begin{tabularx}{\linewidth}{clYY}\toprule
+序 & 工作 & 产出 & 完成标准\\\midrule
+1 & HSE 双计数判定 & 三个窗口的 $E(\tT)$ 及 PBE 对照 & 按 \ref{s:dq} 节得出通过或不通过\\
+2 & 实验基准集 & 4 条 XAS 与 RIXS 峰位入库，补分辨率和许可 & 字段校验通过；错误文件被拒收\\
+3 & 正演比较模块 & 取代“先减台阶”的评分 & 旧评分可复现；合成数据能找回已知平移和幅度\\
+4 & NiO 统一模型 & 同一组参数的 XAS 与 RIXS & \ref{s:crit} 节中 NiO 的判据同时通过\\
+5 & RIXS 偏振与自吸收 & 指定几何下的二维图 & 方向平均回到现有结果\\
+6 & ABACUS 正式接口 & 带来源信息的输入包 & 换目录后可重放，缺字段即报错\\
+7 & MnO、CoO 盲测 & 预先封存的预测与评分 & 如实报告，不回头调参\\\bottomrule
+\end{tabularx}
+\caption{1、2 相互独立，可以同时开始；4 依赖 1；7 依赖 2--4。}
+\end{table}
+
+\section{本文的核实范围}
+\begin{itemize}
+\item 今天重新执行：PBE 的 $H(\mathbf R)$ 本征值检查、图 1 的评分、PEY/TEY/PFY 比较、分辨率敏感度、本地 XDI 普查，以及联动相关测试（74 项全部通过；其中 1 项在高负载下超过仓库默认的 600 秒限值，放宽限值后用 722 秒通过）。
+\item 引自项目记录而未重算：HSE、DMFT、俄歇宽度、$\kappa$、$U$、超交换以及第 \ref{s:nio} 节的 RIXS 结果，见 \f{docs/FP_XAS_L23_zh.md} 和 \f{output/fp_xas/}。
+\item PEY/TEY 比较和分辨率敏感度是事后分析，没有预设判据；结果在本目录的 \f{alignment_checks.json}。
+\item 文献数值取自项目记录或摘要，没有逐篇核对原文。
+\end{itemize}
+
+\begin{thebibliography}{9}\small
+\bibitem{haverkort} M. W. Haverkort, M. Zwierzycki, O. K. Andersen, \emph{Phys. Rev. B} \textbf{85}, 165113 (2012). \url{https://doi.org/10.1103/PhysRevB.85.165113}
+\bibitem{ghir} G. Ghiringhelli et al., \emph{J. Phys.: Condens. Matter} \textbf{17}, 5397 (2005).
+\bibitem{chiu} S. G. Chiuzbaian et al., \emph{Phys. Rev. Lett.} \textbf{95}, 197402 (2005).
+\bibitem{nag} A. Nag et al., \emph{Phys. Rev. Lett.} \textbf{124}, 067202 (2020).
+\bibitem{peaxis} PEAXIS 谱仪（BESSY II），arXiv:1906.09455. \url{https://arxiv.org/abs/1906.09455}
+\bibitem{ko} M. O. Krause, J. H. Oliver, \emph{J. Phys. Chem. Ref. Data} \textbf{8}, 329 (1979).
+\bibitem{fabbris} G. Fabbris et al., \emph{Sci. Data} \textbf{10}, 174 (2023). \url{https://doi.org/10.1038/s41597-023-02079-1}
+\bibitem{nxxas} NeXus \texttt{NXxas}. \url{https://manual.nexusformat.org/classes/applications/NXxas.html}
+\bibitem{nims} NIMS MDR，NiO L 边 XAFS（BL-11）. \url{https://doi.org/10.48505/nims.3341}
+\end{thebibliography}
+\end{document}
