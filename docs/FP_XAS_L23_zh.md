@@ -20,11 +20,11 @@
 
 | 模块 | 内容 |
 |---|---|
-| `embedding/ab_initio_l23.py` | Dirac–Fock 原子积分（初态 2p6 3dⁿ / 末态 2p5 3dⁿ⁺¹ 同电荷）；ζ2p 取 ΔSCF + Breit；RAS 簇（d + 配体 + 2p）稀疏哈密顿量；Lanczos 连分式 XAS；MLFT（电荷转移）双计数 `fixed_nd` / `fll` / `delta` |
+| `embedding/charge_transfer_multiplet.py` | Dirac–Fock 原子积分（初态 2p6 3dⁿ / 末态 2p5 3dⁿ⁺¹ 同电荷）；ζ2p 取 ΔSCF + Breit；RAS 簇（d + 配体 + 2p）稀疏哈密顿量；Lanczos 连分式 XAS；MLFT（电荷转移）双计数 `fixed_nd` / `fll` / `delta` |
 | `embedding/wannier_l23.py` | ABACUS LCAO H(R)/S(R) → Löwdin → 一次性投影 Wannier（d-only 或 p–d）→ 簇单体参数：Haverkort 2012 对称配体轨道 V = U S W⁺ |
 | `scripts/fp_xas_*.py` | 原子积分、ABACUS PBE、FEFF/OCEAN 基线、打分、U 敏感性 |
 
-**角动量代数**全部由 Wigner 3j 在同一相位约定下构造。精确锚点见 `tests/test_ab_initio_l23.py`（12/12 通过）：
+**角动量代数**全部由 Wigner 3j 在同一相位约定下构造。精确锚点见 `tests/test_charge_transfer_multiplet.py`（12/12 通过）：
 - 不含芯项时与 `core_spectra.build_core_sector` 的本征值一致到 1e-9（A1）；含 2p SOC 与 p–d 库仑项时，两个芯块本征值和按简并组的 XAS 强度也一致（A1b）；
 - 2p SOC 与 J_z 对易；
 - d9 双线间距 1.5ζ、强度比 2:1；
@@ -106,7 +106,7 @@
 
      第二层关联轨道（S6 = S5 + 3dⁿ⁻¹5d + 3dⁿ⁻²4d5d，`--s6`）的检验：Ni III κ 0.818、rms 0.14 eV；**Fe IV κ 0.903、rms 0.557 eV，几乎不变**（S5 为 0.904、0.562），耗时 38 分钟。Fe IV 的缺口不在 d 径向对关联里。对照：用 NIST 能级直接拟合时，Fe IV 的模型 rms 也有 0.14 eV，而 Ti 为 0.07、Ni 为 0.08 eV，说明半满壳层需要单一 κ 以外的有效算符（如 Trees α L(L+1) 和三体项）。下一步应该检验 3p→3d 芯极化的高阶项（atomx Σ⁽²⁾），而不是继续扩大 d 空间。
 
-7. **非球形双计数（aDC）**：`ab_initio_l23.multipole_mean_field`，按 DFT 的 d 密度矩阵扣除 F²/F⁴ 的 HF 平均场。
+7. **非球形双计数（aDC）**：`charge_transfer_multiplet.multipole_mean_field`，按 DFT 的 d 密度矩阵扣除 F²/F⁴ 的 HF 平均场。
    - 对 NiO p–d 模型，离子 10Dq 从 0.23 升到 0.67 eV（Haverkort 0.56），FP-B-fll 的 r 从 0.936 升到 **0.948**。
    - 对 d-only 模型失败：Fe2O3 的 r 从 0.972 掉到 0.665。非磁性 PBE 的 d⁵ 是类低自旋占据，产生伪的非球形场，扣除后 10Dq 达 4.6 eV。
    - 只扣 Hartree 项时修正更大。PBE 实际包含的非球形势介于"只有 Hartree"和"HF"之间。严格做法需要像 Haverkort 那样用只含球对称 d 势的 DFT 重算。
@@ -174,11 +174,11 @@
      - 偏差主要来自高能那一支（理论 18.56 eV，实验 18.05 eV），低能支只偏高 0.27 eV。
      - FP-B-lit-ci 的 XAS 为 NiO r 0.957、TiO2 0.866；FP-B-fll-ci 为 NiO 0.950、TiO2 0.892。
    - 剩下约 0.25 eV 的偏差，单格点簇模型（无论是否含电荷转移）都解释不了。候选机制是非局域屏蔽（来自相邻 NiO₆ 的电荷转移，即 van Veenendaal & Sawatzky 1993 用于 NiO 2p XPS 的双簇模型），需要多格点簇来检验。上一轮推测的"单格点配体屏蔽 / 电荷转移"已被本表排除。
-   - **两层 O 2p 浴**（`wannier_l23.two_shell_bath`：在 6.5 Å 内 204 个 O 2p Wannier 函数上做块 Lanczos，用极分解保留立方对称标签；`ab_initio_l23` 的第二层放在第 26–35 位，测试 A11）：
+   - **两层 O 2p 浴**（`wannier_l23.two_shell_bath`：在 6.5 Å 内 204 个 O 2p Wannier 函数上做块 Lanczos，用极分解保留立方对称标签；`charge_transfer_multiplet` 的第二层放在第 26–35 位，测试 A11）：
      - L1 与单层配体轨道一致：V_eg 2.12、V_t2g 1.21 eV。L2 与 L1 的耦合：e_g 0.98 eV，t2g 1.26 eV（O 2p 带宽通道）。
      - 簇模型维度从 190/120 增加到 435/180。L2 双峰：FP-B-lit-ci-2s **1.24 eV**（单层 1.28），FP-B-fll-ci-2s 1.42 eV（不变）。XAS：NiO r 0.955、0.953。
      - 结论：O 2p 带宽这类非局域性最多贡献 0.04 eV。剩余约 0.2 eV 只能来自相邻 Ni 3d 参与的 Ni–O–Ni 屏蔽。这需要把相邻 Ni d 作为关联格点纳入（双格点簇或 DMFT 杂质），不能作为非相互作用浴处理。
-   - **双格点 Ni–O–Ni 簇**（`atomx.embedding.two_site_l23`，`scripts/fp_xas_two_site.py`；位布局 d_A/L_A/芯/d_B/L_B，共 46 位，哈密顿量按行列式向量化构建；两个测试：B 退耦时复现单格点的谱和基态能量）：
+   - **双格点 Ni–O–Ni 簇**（`atomx.embedding.two_site_multiplet`，`scripts/fp_xas_two_site.py`；位布局 d_A/L_A/芯/d_B/L_B，共 46 位，哈密顿量按行列式向量化构建；两个测试：B 退耦时复现单格点的谱和基态能量）：
      - 单体部分（`wannier_l23.two_site_one_body`）：180° 次近邻 Ni，相距 4.172 Å；两组极分解配体轨道（共 33 个 O 2p 轨道）联合做 Löwdin 正交化（最小重叠本征值 0.643）。V(d_A–L_A) 为 2.11/1.20 eV，交叉项 |V(d_A–L_B)| ≤ 0.29 eV，|t(L_A–L_B)| ≤ 0.26 eV。
      - 维度 56125/51000，配体空穴上限 2，每个格点至少 8 个 d 电子。基态为 9 重的 S=1⊗S=1 流形，计算 30 秒。
      - **L2 双峰**：FP-B2-lit-ci 1.30 eV（单格点 1.28），FP-B2-fll-ci 1.44 eV（单格点 1.42）。XAS r：0.958、0.950。**一个关联近邻并不能使双峰变窄**，非局域屏蔽假说在单近邻水平上被否定。
@@ -354,7 +354,7 @@
 - **DMFT 杂化浴的芯能级杂质模型（Hariki–Winder–Kuneš 路线；`scripts/fp_nio_dmft_aim.py`，`fp_xas_atomx.py` 的 `-chN*` 模型，`output/fp_xas/nio_dmft_aim.json`）**：
   - Δ(ω) 取自已收敛的 AFM ED-DMFT（U = 8，J = 1）在 A 格点的局域杂化。晶格是绝缘的：能隙约 4 eV，μ 位于价带顶；运行日志里的 "gap = 0" 是寻隙函数的伪影。
   - Δ(ω) 的结构：O 2p 主带；价带顶有一个来自相邻关联 Ni 的非局域通道，e_g 的 V² 多数/少数自旋为 0.32/1.09 eV²；空态一侧的权重可以忽略。
-  - 簇模型推广到任意长度的浴链（`ab_initio_l23.BlockParameters.bath_chain`），也支持自旋分辨的浴（10×10）。
+  - 簇模型推广到任意长度的浴链（`charge_transfer_multiplet.BlockParameters.bath_chain`），也支持自旋分辨的浴（10×10）。
   - 预设判据：间距向 1.01 eV 靠近 ≥ 0.05 eV，强度比向 0.82 靠近 ≥ 0.1，且 r ≥ 0.93。
 
     | 浴（Lanczos 链，N 收敛） | r | L2 间距 / 强度比 | 结论 |
@@ -390,7 +390,7 @@
 - **Δ* 的可复现性与 RIXS 检验（`fp_nio_two_site_j.py`，`fp_nio_dmft_aim.py repro`，`rixs_nio_best_*.json`）**：
   - 两格点 J(Δ) 的计算之前没有保存代码，现在写成正式脚本。两个 S = 1 的 J 取 S_tot = 1 与 S_tot = 0 最低态的能量差；基矢为每个格点 n_d ≥ 7、配体空穴 ≤ 3（取 ≤ 4 时 J 只变 0.1 meV）。
   - 可复现的 Δ* = **4.669 eV**；存档的 4.79 无法追溯，以 4.669 为准。在这个 Δ* 下最佳模型的 XAS 为间距 0.98 eV、强度比 0.796、r 0.971，仍通过判据。
-  - RIXS：新增 `ab_initio_l23.rixs_lanczos`，用 Lanczos 连分式算损失谱，不需要末态本征矢；芯空穴阻尼用按能级分辨的俄歇宽度矩阵，各通道并行。与 `rixs_map` 一致到 1e-13；在 14365 维的 16 壳链上 49 s 完成。
+  - RIXS：新增 `charge_transfer_multiplet.rixs_lanczos`，用 Lanczos 连分式算损失谱，不需要末态本征矢；芯空穴阻尼用按能级分辨的俄歇宽度矩阵，各通道并行。与 `rixs_map` 一致到 1e-13；在 14365 维的 16 壳链上 49 s 完成。
   - 预设比较（与 `fp_rixs_nio.py` 相同）：d-d 锚点 1.1 / 1.8 / 3.0 eV，判据为偏差在 ±0.15 eV 以内；自旋翻转实验值 0.125 eV。
 
     | 模型 | XAS 间距 / 强度比 / r | RIXS 偏差（eV） | 自旋翻转（eV） |
@@ -429,7 +429,7 @@
     - 价带顶部分随 ω_ref 在 −0.40 到 +0.38 eV 之间变化，不能用静态方式处理。
   - 量级上，"浴之外的杂化"正好能补上 RIXS 缺的 0.2–0.3 eV 10Dq。但现在的模型混用了两个框架：d 能级来自 Wannier p–d 模型（10Dq 0.23 eV，已部分包含窗口外能带的作用），浴来自 ABACUS 48 轨道模型（局域 Hloc 的 10Dq 为 1.31 eV）。直接把静态项加到 Wannier 的 d 能级上会重复计入，所以没有作为结果采用。
   - 结论：下一步应建立单一框架的模型：d 能级和全能量范围的 Δ(ω) 都取自同一个 ABACUS 模型；带隙以上的空浴用粒子链动态处理（RAS 中允许 1–2 个电子）；价带顶通道的双计数用同一框架里的 DMFT 自能来定。这样 10Dq 和 XAS 强度比就由同一套输入决定。
-- **粒子链与单一框架检验（`ab_initio_l23.particle_chain / ras_states_ph`，`fp_nio_single_frame.py`，`nio_single_frame_3T2.json`）**：
+- **粒子链与单一框架检验（`charge_transfer_multiplet.particle_chain / ras_states_ph`，`fp_nio_single_frame.py`，`nio_single_frame_3T2.json`）**：
   - 新增空浴（粒子）链：第一壳直接耦合 d，空穴数加粒子数受总激发数上限约束。测试 `tests/test_particle_chain.py`：不加粒子壳时与原截断空间相同；粒子链解耦时谱不变。
   - 观测量取基态簇的 3T₂ 激发能（即 RIXS 第一个 d-d 峰，实验 1.1 eV）。用自旋平均浴、不加交换场，Δ = 4.669 eV。
 
@@ -578,7 +578,7 @@
     - 自旋轨道耦合；
     - ³T₁(F)、³T₁(P) 的实验值尚未在本地核对。
   - 下一步：用 AILFT 提取 10Dq、B、C，交给 L2,3 多重态和浴模型，并重新做 XAS/RIXS 打分。
-- **修正：简并态上的 SC-NEVPT2 定义，以及对称性定义的态（`atomx.embedding.ligand_field`；2026-12-22）**。上一条"嵌入 NiO₆ 簇的波函数计算"中，NEVPT2 的数值和"通过"判定**撤回**，原记录保留不改。
+- **修正：简并态上的 SC-NEVPT2 定义，以及对称性定义的态（`atomx.embedding.embedded_cluster`；2026-12-22）**。上一条"嵌入 NiO₆ 簇的波函数计算"中，NEVPT2 的数值和"通过"判定**撤回**，原记录保留不改。
   - 发现：态特定的 SC-NEVPT2 是态的非线性泛函，在简并流形内**不具备旋转不变性**。
     - 判别实验：同一组轨道、同一组 ³T₂ 子空间（def2-SVP，CAS(8,5)）中，三个不可约表示纯分量 B1g/B2g/B3g 都给出 1.107 eV；混合分量 (B1g+B2g)/√2 给出 1.296 eV，(B1g+B2g+B3g)/√3 给出 1.290 eV。
     - 原无对称性计算中，Davidson 求解器在简并子空间里取的是任意混合分量，所以此前的 NEVPT2 数值含有约 0.2 eV 的任意项：1.447（8,5）、1.069（8,10）、1.162（12,12），以及 O-QZVPP 的 1.052 和离子势检验的 1.043。CASSCF 数值不受影响。
@@ -597,6 +597,29 @@
     - 自由离子 NEVPT2(8,5)/QZVPP：³P−³F 为 1.995 eV，κ_eff 0.813，锚点依然成立。
   - 守卫：库在 CASSCF 层面检查 C₃ 等价性（B1g/B2g/B3g 第 k 个根必须简并），不满足就抛出 `ProviderContractError`。
   - 未解决：pyscf 只能施加 D₂h，无法把轨道优化约束在 Oh，需要实现对轨道转动生成元做 C₃ 群平均。在此之前，大活性空间的结果不能作为结论。
+- **Oh 约束的 SA-CASSCF 与活性空间收敛（`atomx.embedding.embedded_cluster`，默认方法改为 `nevpt2`；2026-12-22）**：
+  - 实现：
+    - 用基组本身拟合实球谐的 D^l，加上原子置换，构造 48 个 Oh 操作的 AO 表示 R_g。
+    - 检验：Rᵀ S R = S 的误差 4.5×10⁻¹⁵；群同态 R_g R_h = R_gh；ROHF 密度在 Oh 下不变，误差 5×10⁻⁶。早先用 Dᵀ 是错的，两项误差分别为 0.85 和 2.0。
+    - 轨道转动投影到全对称子空间：P(K) = ⟨U_g K U_gᵀ⟩_g，U_g = Cᵀ S R_g C。梯度、Hessian 作用和步长都做投影（`_oh_constrain`）。
+  - 活性空间选择：
+    - 预先规定的判据是"初始划分的 Oh 泄漏 < 10⁻⁴"，第一次 accurate 运行就被拦下，泄漏为 1.0。
+    - 原因：按单个轨道的金属 d 权重排序，前 5 个虚轨道是一组 t₂g′ 三重态加上另一组 t₂ 三重态中的两个分量，简并壳层被拆开。
+    - 改为按简并组整体选取（t₂ 取 3 个，e_g 取 2 个，并核对 D₂h 不可约表示）。三种空间在两套基组下的泄漏 ≤ 2.5×10⁻⁶。
+  - 结果（Ni QZVPP / O TZVP，N = 6；预先规定的判据是 C₃ 守卫通过且最终泄漏 < 10⁻⁴，两项都通过）：
+
+    | 方法 | CAS | CASSCF ³T₂ | NEVPT2 ³T₂ | ³T₁(F) | ³T₁(P) | 组内展宽 | 最终泄漏 | 耗时 |
+    |---|---|---|---|---|---|---|---|---|
+    | nevpt2-d | (8,5) | 0.908 | 1.196 | 2.301 | 3.686 | 7×10⁻¹⁰ | — | 560 s |
+    | nevpt2-dd | (8,10) | 0.977 | 1.070 | 1.809 | 3.295 | 4×10⁻⁷ | 6×10⁻⁷ | 522 s |
+    | nevpt2 | (12,12) | 1.077 | 1.160 | 1.928 | 3.352 | 1.5×10⁻⁷ | 2.5×10⁻⁶ | 856 s |
+
+    - Tanabe–Sugano 拟合（nevpt2）：10Dq 1.160 eV，B 0.119 eV，残差 −0.010 / +0.001 eV。
+    - 未加约束时，nevpt2-dd 和 nevpt2 的 SA-CASSCF 给出 CASSCF ³T₂ 1.53–1.67 eV、2+1 分裂的破缺解。破缺解的 SA 平均能量当时没有保存，所以**不能**判断约束解和破缺解哪个更低。约束解只是对称轨道空间内的驻点。
+  - 结论与局限：
+    - 默认方法改为 `nevpt2`（3d + 3d′ + e_g-σ 配体）。理由是物理模型最完整：包含配体到金属的电荷转移通道。不是因为它离实验（约 1.1 eV）最近。
+    - 活性空间序列 1.196 → 1.070 → 1.160 eV 并不单调。这说明活性空间带来的不确定度约 0.1 eV，尚未收敛。
+    - 仍是非相对论计算、没有自旋轨道耦合，也没有 QD-NEVPT2。
 - **多浴位 ED-DMFT（`atomx.embedding.multibath_ed`，`fp_nio_dmft_rerun.py U J nb`，`fp_nio_dmft_aim.py hyb_nb / jcond_nb / scan_nb3`；浴大小已收敛，结论仍为阴性）**：
   - 求解器：每个 (轨道, 自旋) 配 nb 个浴位。浴从 O 2p 窗口内按等权重分段投影得到（`project_bath_multi`）。由于浴是占据的，n_d ≤ 10 自然限制空穴数，(N, n_d, 空穴) 扇区枚举是严格的，不需截断。
   - 数值方法：
@@ -717,7 +740,7 @@ OCEAN 的 L2–L3 间距准确（NiO 17.34、CuO 20.28 eV），但分支比只�
 
 ## 5. RIXS：NiO L3 共振（Kramers–Heisenberg）
 
-实现：`ab_initio_l23.rixs_map`，偶极吸收与偶极发射，对 q_in/q_out 非相干求和（各向同性近似）。锚点 A9 检查两件事：T⁺ 是 T 的伴随；对全部末态求和的强度等于稠密公式。
+实现：`charge_transfer_multiplet.rixs_map`，偶极吸收与偶极发射，对 q_in/q_out 非相干求和（各向同性近似）。锚点 A9 检查两件事：T⁺ 是 T 的伴随；对全部末态求和的强度等于稠密公式。
 
 脚本 `scripts/fp_rixs_nio.py` 的比对规则事先固定：
 - 入射能取模型自身 L3 XAS 的最大值；
@@ -781,4 +804,4 @@ TDDFT+U 给出 NiO 在强场下 U 降低（Tancogne-Dejean, Sentef, Rubio, PRL 1
 5. ~~修复 `core_spectra.pd_coulomb`~~：已由 `f58a2457` 修复，与本模块的交叉检验见第 3 节第 2 点和锚点 A1b。
 6. ~~NiO 10Dq：HSE 框架加一致的非球形双计数~~：已完成，阴性（0.53–0.57 eV，见第 3 节"HSE 一致的非球形双计数"）。剩余的 0.2–0.6 eV 缺口指向 PBE/HSE 框架之外的来源：非局域（Ni–O–Ni、两中心）作用，或在 Wannier 函数上直接计算的屏蔽 F⁰ 自相互作用修正（代替原子径向近似）。通道分解（第 3 节）把缺口定位到 aDC 后 d 能级的离子晶体场（约 0，Haverkort 为 0.56 eV），空态和电荷转移通道都已排除。d 轨道定义的比较给出 0.58–0.87 eV（跨度约 0.3 eV），最有利的有效定义仍差至少 0.23 eV。
 7. ~~NiO 10Dq 剩余缺口：两中心非局域作用~~：已完成，阴性（每键 +0.009 eV，6 键外推 +0.055 eV）。仍未解释的缺口约 0.25 eV，集中在扣除 aDC 后的离子晶体场（p–d 框架 0.22–0.35，Haverkort 0.56）。
-8. 嵌入 NiO₆ 的 CASSCF/NEVPT2：~~E(3T₂) = 1.16 eV，通过~~，已撤回，见"修正：简并态上的 SC-NEVPT2 定义"。现在的状态：nevpt2-d 为 1.196 eV；大活性空间的 SA-CASSCF 会破坏 Oh 对称，需要先实现 Oh 约束的轨道优化。待办：O QZVPP 和离子势的检验；用 AILFT 提取 10Dq、B、C 接回多重态和浴模型。
+8. 嵌入 NiO₆ 的 CASSCF/NEVPT2：~~E(3T₂) = 1.16 eV，通过~~，已撤回，见"修正：简并态上的 SC-NEVPT2 定义"。现在的状态：Oh 约束的 SA-CASSCF 已实现，默认方法 `nevpt2`（CAS(12,12)）给出 1.160 eV；活性空间的不确定度约 0.1 eV（见"Oh 约束的 SA-CASSCF"）。下一步：X2C + SOMF 自旋轨道（准简并微扰），以及 QD-NEVPT2。待办：O QZVPP 和离子势的检验；用 AILFT 提取 10Dq、B、C 接回多重态和浴模型。

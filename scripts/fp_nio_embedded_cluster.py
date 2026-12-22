@@ -1,23 +1,23 @@
-"""Embedded NiO6 ligand-field multiplets: CLI over atomx.embedding.ligand_field.
+"""Embedded NiO6 ligand-field multiplets: CLI over atomx.embedding.embedded_cluster.
 
-The model, methods and validation live in the library (src/atomx/providers/pyscf_ligand_field.py,
-src/atomx/embedding/ligand_field.py); this script reproduces the recorded runs.
+The model, methods and validation live in the library (src/atomx/providers/pyscf_embedded_cluster.py,
+src/atomx/embedding/embedded_cluster.py); this script reproduces the recorded runs.
 
   madelung                                           Madelung potential of the embedding vs half edge N
   freeion  [--method M] [--basis B]                  free Ni2+ anchor (default nevpt2-d, def2-qzvpp)
   cluster  [--method M] [--basis B] [--N 6] [--tip lanl2dz] [--roots representative|all]
-           M: a key of ligand_field.METHODS (default nevpt2); B: preset (accurate|fast) or metal/ligand
+           M: a key of embedded_cluster.METHODS (default nevpt2); B: preset (accurate|fast) or metal/ligand
 
 Writes output/fp_xas/nio_ligand_field_<method>_<basis>_N<N>[_tip-<ecp>][_roots-all].json and
 nio_ligand_field_freeion_<method>_<basis>.json.  (Files nio_embedded_*.json were written by the
-pre-library version of this script, commit 00902b05; the library reproduces them, tests/test_ligand_field.py.)
+pre-library version of this script, commit 00902b05; the library reproduces them, tests/test_embedded_cluster.py.)
 """
 import json
 import sys
 from dataclasses import replace
 from pathlib import Path
 
-from atomx.embedding import ligand_field as lf
+from atomx.embedding import embedded_cluster as lf
 
 OUT = Path(__file__).resolve().parents[1] / "output" / "fp_xas"
 

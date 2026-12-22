@@ -2,8 +2,8 @@
 import numpy as np
 import pytest
 
-from atomx.embedding import ab_initio_l23 as ai
-from atomx.embedding import two_site_l23 as ts
+from atomx.embedding import charge_transfer_multiplet as ai
+from atomx.embedding import two_site_multiplet as ts
 
 pytestmark = pytest.mark.filterwarnings("ignore")
 
@@ -43,7 +43,7 @@ def test_decoupled_neighbour_reproduces_single_site_xas():
 
 
 def test_vectorised_block_matches_single_site_builder_on_site_A():
-    """With B frozen out, the vectorised two-site builder reproduces ab_initio_l23.build_block."""
+    """With B frozen out, the vectorised two-site builder reproduces charge_transfer_multiplet.build_block."""
     oi, ti = _params(False)
     e1 = np.linalg.eigvalsh(ai.build_block(ai.ras_states(8, 6, 1, True), oi).toarray())[:5]
     st = ts.two_site_states(8, 6, 1)

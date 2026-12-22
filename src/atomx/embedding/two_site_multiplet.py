@@ -2,7 +2,7 @@
 neighbour.
 
 Bit layout (spin orbital = 2 * cubic_orbital + spin):
-  site A d   0..9    (core-excited site; same bits as ab_initio_l23, so apply_dipole works)
+  site A d   0..9    (core-excited site; same bits as charge_transfer_multiplet, so apply_dipole works)
   site A L  10..19   (Loewdin-orthogonalised ligand orbitals of A)
   2p core   20..25   (site A only)
   site B d  26..35   (correlated neighbour, always the initial configuration's integrals)
@@ -21,7 +21,7 @@ import numpy as np
 import scipy.sparse as sp
 import scipy.sparse.linalg as spla
 
-from atomx.embedding.ab_initio_l23 import (
+from atomx.embedding.charge_transfer_multiplet import (
     KB_EV,
     L23Result,
     apply_dipole,

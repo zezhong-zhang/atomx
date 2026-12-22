@@ -28,8 +28,8 @@ import fp_xas_atomx as F
 import numpy as np
 import scipy.sparse.linalg as spla
 
-from atomx.embedding import ab_initio_l23 as ai
 from atomx.embedding import abacus_hr as ah
+from atomx.embedding import charge_transfer_multiplet as ai
 from atomx.embedding import wannier_l23 as wl
 
 RUN = Path(os.environ.get("FP_NIO_RUN", Path.home() / "data/dmft/nio_pm"))

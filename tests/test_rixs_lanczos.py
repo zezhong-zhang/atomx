@@ -1,9 +1,9 @@
-"""ab_initio_l23.rixs_lanczos (Lanczos continued fraction, no final eigenvectors) == rixs_map."""
+"""charge_transfer_multiplet.rixs_lanczos (Lanczos continued fraction, no final eigenvectors) == rixs_map."""
 from __future__ import annotations
 
 import numpy as np
 
-from atomx.embedding import ab_initio_l23 as ai
+from atomx.embedding import charge_transfer_multiplet as ai
 
 
 def test_rixs_lanczos_matches_rixs_map():

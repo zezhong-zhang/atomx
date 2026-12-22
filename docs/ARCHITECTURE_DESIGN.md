@@ -304,6 +304,29 @@ certify resonance poles. See [capabilities](ARCHITECTURE_CAPABILITIES.md) and
 - NIST source rows and uncertainty fields remain source data. Matching and
   comparison must not rewrite them to improve a score.
 
+## Naming
+
+Names state what a module computes physically, so they stay true as methods improve.
+
+1. A module is named after its physical model: the Hamiltonian and the space it acts
+   in, in the standard literature term (`charge_transfer_multiplet`,
+   `two_site_multiplet`, `embedded_cluster`, `dmft`). Provenance or quality
+   adjectives (`ab_initio`, `first_principles`, `native`, `one_shot`, `fast`,
+   `accurate`, `new`, `v2`) are claims, not models, and are not used.
+2. Observables name functions, not modules (`xas_l23`, `rixs_map`,
+   `d_d_excitations`), unless the module exists for a single observable.
+3. Layers follow the dependency direction: the model in `embedding/<model>.py` or the
+   owning physics package; a backend implementation in `providers/<backend>_<model>.py`;
+   user-selectable methods as string keys `<correlation>-<space>` (`nevpt2-dd`).
+4. Approximations, accuracy and provenance are recorded in result metadata
+   (`approximations`, `provenance`), never encoded in names.
+5. Saved data keeps its own names; a module rename does not rename output files.
+
+Modules predating this rule and not yet renamed: `native_params` (Dirac-Fock
+impurity parameters), `one_shot` (DF → impurity spectral pipeline),
+`division_of_labor`, `wannier_l23`, `core_multipole_cluster`. Rename them when
+their area is next changed, following the policy below.
+
 ## Change and transition policy
 
 Change a boundary when ownership or behavior is demonstrably wrong. Keep

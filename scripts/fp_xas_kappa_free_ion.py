@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 from scipy.optimize import least_squares
 
-from atomx.embedding import ab_initio_l23 as ai
+from atomx.embedding import charge_transfer_multiplet as ai
 
 LEV = Path(__file__).resolve().parents[1] / "output" / "nist_spectra" / "raw" / "levels"
 OUT = Path(__file__).resolve().parents[1] / "output" / "fp_xas" / "kappa_free_ion.json"

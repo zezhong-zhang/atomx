@@ -22,7 +22,7 @@ import fp_xas_atomx as F
 import numpy as np
 import scipy.sparse.linalg as spla
 
-from atomx.embedding import ab_initio_l23 as ai
+from atomx.embedding import charge_transfer_multiplet as ai
 
 
 def e3t2(om, gam, h_d, *, hole_on: bool, part_on: bool, n_hole=8, n_part=4, max_exc=2):

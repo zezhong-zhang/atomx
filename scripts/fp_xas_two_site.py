@@ -2,7 +2,7 @@
 
 Same inputs as FP-B-*-ci (CI kappa_dd / kappa_pd, PBE Wannier one-body, U_dd/U_pd and the
 double-counting shift of the matching single-site model), plus the correlated next-nearest Ni
-(two_site_l23).  Tests whether nonlocal screening by a neighbouring NiO6 narrows the L2 doublet
+(two_site_multiplet).  Tests whether nonlocal screening by a neighbouring NiO6 narrows the L2 doublet
 (single-site 1.28 / 1.42 eV vs experiment 1.01 eV).  Usage:
   PYTHONPATH=src python scripts/fp_xas_two_site.py FP-B2-lit-ci FP-B2-fll-ci
 """
@@ -14,8 +14,8 @@ import fp_xas_atomx as F
 import numpy as np
 from scipy.signal import find_peaks
 
-from atomx.embedding import ab_initio_l23 as ai
-from atomx.embedding import two_site_l23 as ts
+from atomx.embedding import charge_transfer_multiplet as ai
+from atomx.embedding import two_site_multiplet as ts
 
 NAME = "NiO"
 

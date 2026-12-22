@@ -18,7 +18,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import fp_xas_atomx as F  # noqa: E402
 
-from atomx.embedding import ab_initio_l23 as ai  # noqa: E402
+from atomx.embedding import charge_transfer_multiplet as ai  # noqa: E402
 
 ANCHORS = [1.1, 1.8, 3.0]
 

@@ -40,8 +40,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from fp_xas_score import dump, plot, score  # noqa: E402
 
-from atomx.embedding import ab_initio_l23 as ai  # noqa: E402
-from atomx.embedding.ab_initio_l23 import ConfigIntegrals  # noqa: E402
+from atomx.embedding import charge_transfer_multiplet as ai  # noqa: E402
+from atomx.embedding.charge_transfer_multiplet import ConfigIntegrals  # noqa: E402
 from atomx.embedding.wannier_l23 import (  # noqa: E402
     cluster_one_body,
     projected_wannier,
@@ -348,7 +348,7 @@ def mlft_spectrum(name: str, model: str):
         delta = j["Delta_star_eV"]
     if model == "FP-B-J-ci":
         # Delta fixed so that the converged two-site cluster reproduces the PBE+U(linear-response)
-        # J2 (scripts: fp_nio_exchange.py, two_site_l23); no spectroscopic input for Delta
+        # J2 (scripts: fp_nio_exchange.py, two_site_multiplet); no spectroscopic input for Delta
         delta = json.loads((OUT / "nio_delta_from_J.json").read_text())["Delta_star_eV"]
     h_L, V_dL, extra = w["pd_h_L"], w["pd_V_dL"], {}
     if model.endswith("-2s"):

@@ -3,7 +3,7 @@
 
 Non-spin-polarised PBE with ONCV pseudopotentials and the DZP-class GGA numerical
 orbitals of the ABACUS test set; ``out_mat_hs2 1`` writes the real-space H(R),
-S(R) that ``atomx.embedding.ab_initio_l23`` Wannier-projects onto TM-3d / O-2p.
+S(R) that ``atomx.embedding.charge_transfer_multiplet`` Wannier-projects onto TM-3d / O-2p.
 The NiO run already exists (~/data/dmft/nio_pm, 8x8x8 Gamma, same settings).
 
 Structures: identical to scripts/fp_xas_feff_baseline.py (primitive cells).

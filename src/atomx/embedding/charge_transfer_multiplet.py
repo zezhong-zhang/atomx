@@ -17,7 +17,7 @@ spin-orbitals laid out exactly as :mod:`atomx.embedding.core_spectra`
 NS+(m+1)+3s) and the validated d-d interaction table is reused.  The 2p-3d
 Coulomb tensor, the dipole operator and both spin-orbit matrices are built here
 from Wigner 3j symbols in one stated phase convention (see the angular-algebra
-section), with exact symmetry anchors in tests/test_ab_initio_l23.py.
+section), with exact symmetry anchors in tests/test_charge_transfer_multiplet.py.
 
 The Hamiltonian conserves the number of 2p electrons, so the initial block
 (2p6) and the core-excited block (2p5) are assembled separately, each with its

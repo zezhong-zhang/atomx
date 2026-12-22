@@ -64,7 +64,10 @@ def dirac_fock_3d_params(
         for P, Q in ((P3, Q3), (P5, Q5))
     ]
     e = res.orbital_energies
-    zeta = (2.0 / 3.0) * (e["3d5/2"] - e["3d3/2"]) * HARTREE_EV
+    # Lande interval for l = 2: E(3d5/2) - E(3d3/2) = (l + 1/2) zeta = 2.5 zeta.  (Until 2026-12-22
+    # this used 2/3, the p-shell factor, giving zeta 5/3 too large; one_shot.SCREENING_ZETA was
+    # rescaled so its product is unchanged.)
+    zeta = 0.4 * (e["3d5/2"] - e["3d3/2"]) * HARTREE_EV
     return {
         "F2_eV": float(sum(f2) / 2.0),
         "F4_eV": float(sum(f4) / 2.0),

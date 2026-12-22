@@ -35,7 +35,9 @@ def test_jj_partners_agree(native):
 
 
 def test_zeta_in_free_ion_range(native):
-    assert 0.08 < native["zeta_3d_eV"] < 0.30
+    # Lande d-shell interval (2.5 zeta); the old p-shell factor 2/3 gave 0.183 eV and passed a
+    # 0.08-0.30 window.  DF Delta_j/2.5 = 0.110 eV; SOMF-CASSCF Ni2+ 3F J-splitting gives 0.085.
+    assert 0.09 < native["zeta_3d_eV"] < 0.13
 
 
 def test_racah_ladder_with_df_parameters(native):

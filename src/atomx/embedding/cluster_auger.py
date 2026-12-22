@@ -27,13 +27,13 @@ import numpy as np
 import scipy.sparse as sp
 
 from atomx import Atom, Basis
-from atomx.embedding import ab_initio_l23 as ai
+from atomx.embedding import charge_transfer_multiplet as ai
 from atomx.embedding.core_spectra import core_index
 from atomx.methods.dirac_fock import DiracFock
 from atomx.types import NuclearModel
 
 HA = 27.211386245988
-NC_MAX_BIT = 26              # last 2p core bit of the ab_initio_l23 layout (+1)
+NC_MAX_BIT = 26              # last 2p core bit of the charge_transfer_multiplet layout (+1)
 
 # ---------------------------------------------------------------------------------------------
 # All L-MM channels: M45M45, M23M45 (direct + exchange through ordered pairs) and M23M23.  The

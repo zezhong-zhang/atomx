@@ -6,7 +6,7 @@ the 9 lowest eigenvalues are grouped 1 + 3 + 5 (spin-orbit splitting << J is ave
 Basis: n_d >= 8 per site, <= max_ligand_holes holes (converged at 3-4, docs/trace cont. 16),
 n_min = 7 adds the Mott-Hubbard d7 d9 channel.
 Options: aDC = subtract the kappa-scaled aspherical (F2, F4) HF mean field of the PBE d density
-from both sites' d levels (ab_initio_l23.multipole_mean_field).  Writes nio_delta_from_J_ULR[_aDC].json
+from both sites' d levels (charge_transfer_multiplet.multipole_mean_field).  Writes nio_delta_from_J_ULR[_aDC].json
 (the plain file is rewritten only with --write).
 
 Usage: python fp_nio_two_site_j.py [--adc] [--holes 3] [--write]
@@ -20,8 +20,8 @@ import numpy as np
 import scipy.sparse.linalg as spla
 from scipy.optimize import brentq
 
-from atomx.embedding import ab_initio_l23 as ai
-from atomx.embedding import two_site_l23 as ts
+from atomx.embedding import charge_transfer_multiplet as ai
+from atomx.embedding import two_site_multiplet as ts
 
 
 def adc_matrix(adc, kdd):

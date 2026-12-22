@@ -23,7 +23,7 @@ import fp_xas_auger_widths as A
 import fp_xas_score as S
 import numpy as np
 
-from atomx.embedding import ab_initio_l23 as ai
+from atomx.embedding import charge_transfer_multiplet as ai
 
 AFM = "/data/runs/qe_nio_u/afm_U6.07"
 Z1 = "/data/runs/qe_nio_zplus1/scf_ideal"

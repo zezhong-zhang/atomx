@@ -1,4 +1,4 @@
-"""Embedded-cluster ligand-field methods (atomx.embedding.ligand_field).
+"""Embedded-cluster ligand-field methods (atomx.embedding.embedded_cluster).
 
 Model-level tests need no PySCF; the wave-function tests run the real engine on the
 "fast" basis and are skipped without PySCF.  Reference numbers: docs/FP_XAS_L23_zh.md
@@ -9,7 +9,7 @@ import importlib.util
 import numpy as np
 import pytest
 
-from atomx.embedding import ligand_field as lf
+from atomx.embedding import embedded_cluster as lf
 from atomx.embedding.native_params import COWAN_NI2_FREE_ION
 from atomx.providers.contract import ProviderContractError
 
@@ -49,7 +49,7 @@ def test_tanabe_sugano_d8_limits_and_fit_roundtrip():
 
 
 def test_method_registry_and_rejections():
-    assert lf.DEFAULT_METHOD == "nevpt2-d" and lf.METHODS[lf.DEFAULT_METHOD].recommended
+    assert lf.DEFAULT_METHOD == "nevpt2" and lf.METHODS[lf.DEFAULT_METHOD].recommended
     assert [k for k, m in lf.METHODS.items() if m.recommended] == [lf.DEFAULT_METHOD]
     assert lf.METHODS["nevpt2"].active_space == "d+d'+L"
     assert "[default]" in lf.list_methods()[lf.DEFAULT_METHOD]
@@ -74,6 +74,47 @@ def test_free_ni2_casscf_3p_3f_matches_racah_15b():
 
 
 @needs_pyscf
+def test_oh_ao_representation_is_an_orthogonal_homomorphism():
+    """The 48 AO matrices built from the basis itself preserve the overlap and compose like Oh
+    (R_g R_h = R_gh); before the D vs D^T fix these errors were 0.85 and 2.0."""
+    from atomx.providers import pyscf_embedded_cluster as eng
+
+    mol0, _, _ = eng.build_cluster_mol(lf.SYSTEMS["NiO"], "def2-svp", "def2-svp")
+    mol = eng._d2h_copy(mol0)
+    ops = eng.oh_operations()
+    R = eng.oh_ao_representation(mol, ops)
+    S = mol.intor("int1e_ovlp")
+    assert len(ops) == 48 and max(np.abs(r.T @ S @ r - S).max() for r in R) < 1e-10
+    key = {tuple(np.rint(o).astype(int).ravel()): k for k, o in enumerate(ops)}
+    for i in (1, 7, 20, 33):
+        for j in (2, 11, 40):
+            k = key[tuple(np.rint(ops[i] @ ops[j]).astype(int).ravel())]
+            # composition order of the AO action is fixed by the representation; accept either
+            err = min(np.abs(R[i] @ R[j] - R[k]).max(), np.abs(R[j] @ R[i] - R[k]).max())
+            assert err < 1e-10
+
+
+@needs_pyscf
+def test_active_space_is_complete_oh_shells():
+    """d+d'+L: every orbital set is a complete degenerate Oh shell, so the core/active/virtual
+    partition is Oh invariant (single-orbital ranking split a t2 triple: leak 1.0)."""
+    from pyscf import mcscf, qmmm, scf
+
+    from atomx.providers import pyscf_embedded_cluster as eng
+
+    mol0, xyz, q = eng.build_cluster_mol(lf.SYSTEMS["NiO"], "def2-svp", "def2-svp")
+    mol = eng._d2h_copy(mol0)
+    mf = qmmm.mm_charge(scf.ROHF(mol), xyz, q)
+    mf.conv_tol, mf.verbose = 1e-10, 0
+    mf.kernel()
+    R = eng.oh_ao_representation(mol)
+    act, nel, _ = eng._select_active(mf, mol, "Ni", 8, "d+d'+L", cubic=True)
+    mc = mcscf.CASSCF(mf, len(act), ((nel + 2) // 2, (nel - 2) // 2))
+    assert len(act) == 12 and nel == 12
+    assert eng._oh_space_leak(mol, R, mc.sort_mo(act, base=0), mc.ncore, len(act)) < 1e-4
+
+
+@needs_pyscf
 def test_nio_cluster_casscf_d_fast_regression():
     """Embedded NiO6, SA-CASSCF(8,5), def2-SVP: Oh pattern and E(3T2) 0.8954 eV
     (scripts/fp_nio_embedded_cluster.py, nio_embedded_cluster_def2-svp_N6.json)."""
@@ -87,6 +128,8 @@ def test_nio_cluster_casscf_d_fast_regression():
     assert lfp["E_3T1P_eV"] == pytest.approx(3.5281, abs=2e-3)
     assert res.madelung["max_error_meV"] < 1.0
     assert all(p["Ni_d"] > 0.9 for p in res.active_populations)
+    oh = res.provenance["active_selection"]["oh_constraint"]
+    assert oh["final_space_leak"] < 1e-4
 
 
 @needs_pyscf

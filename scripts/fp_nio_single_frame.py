@@ -2,7 +2,7 @@
 exp ~1.1 eV) of the ground-state cluster for bath constructions taken from ONE model (ABACUS
 PBE + AFM ED-DMFT nb=3): d crystal field (traceless) from the ABACUS local Hamiltonian Hloc and
 the hybridization Delta(w) in all windows (occupied O 2p, valence top, unoccupied) as Lanczos
-chains; the unoccupied part as an EMPTY (particle) chain (ab_initio_l23.particle_chain,
+chains; the unoccupied part as an EMPTY (particle) chain (charge_transfer_multiplet.particle_chain,
 ras_states_ph).  Scalar Delta from the two-site J condition (4.669 eV), spin-averaged bath, no
 exchange field (so the ground 3A2 is a clean triplet).  Writes nio_single_frame_3T2.json."""
 import json
@@ -13,7 +13,7 @@ import fp_xas_atomx as F
 import numpy as np
 import scipy.sparse.linalg as spla
 
-from atomx.embedding import ab_initio_l23 as ai
+from atomx.embedding import charge_transfer_multiplet as ai
 
 HYB = "nio_dmft_hybridization_U6nb3.npz"
 DELTA = 4.669

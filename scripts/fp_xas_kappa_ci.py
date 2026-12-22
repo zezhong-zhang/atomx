@@ -20,7 +20,7 @@ import numpy as np
 from scipy.optimize import least_squares
 
 from atomx import Atom, Basis, Correlation
-from atomx.embedding import ab_initio_l23 as ai
+from atomx.embedding import charge_transfer_multiplet as ai
 from atomx.embedding.impurity import _soc_matrix  # noqa: F401
 from atomx.physics.csf.state_average import CIStateAverage
 

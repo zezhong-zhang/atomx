@@ -25,7 +25,7 @@ import scipy.sparse.linalg as spla
 from scipy.signal import find_peaks
 
 from atomx import Atom, Basis
-from atomx.embedding import ab_initio_l23 as ai
+from atomx.embedding import charge_transfer_multiplet as ai
 from atomx.embedding import cluster_auger as CA
 from atomx.embedding.cluster_auger import (
     HA,

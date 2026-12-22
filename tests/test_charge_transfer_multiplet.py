@@ -1,4 +1,4 @@
-"""Exact anchors of the RAS L2,3 cluster builder (atomx.embedding.ab_initio_l23).
+"""Exact anchors of the RAS L2,3 cluster builder (atomx.embedding.charge_transfer_multiplet).
 
 A1  zeta_p = 0: the 2p6 + 2p5 blocks reproduce every eigenvalue of the validated
     core_spectra.build_core_sector (d8 + full ligand shell, same eps/V/Slater/p-d).
@@ -13,7 +13,7 @@ A5  the Lanczos continued fraction equals the exact stick spectrum (Lorentzian s
 import numpy as np
 import pytest
 
-from atomx.embedding import ab_initio_l23 as ai
+from atomx.embedding import charge_transfer_multiplet as ai
 from atomx.embedding import core_spectra as cs
 from atomx.embedding.ed_dmft import coulomb_cubic, interaction_table
 

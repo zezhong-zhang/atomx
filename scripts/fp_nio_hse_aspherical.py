@@ -33,7 +33,7 @@ import fp_nio_pbe_aspherical as P
 import fp_xas_atomx as F
 import numpy as np
 
-from atomx.embedding import ab_initio_l23 as ai
+from atomx.embedding import charge_transfer_multiplet as ai
 from atomx.embedding import cluster_auger as CA
 from atomx.embedding.ed_dmft import coulomb_cubic
 
@@ -76,7 +76,7 @@ def slater_integrals(omega: float, kmax: int = 4, n_leg: int = 128):
 
 def exchange_field(rho5, F0: float, F2: float, F4: float) -> np.ndarray:
     """Traceless spin-averaged exchange (Fock) mean field -sum V_ijlk rho_lj of the d shell,
-    k = 0 included (cf. ab_initio_l23.multipole_mean_field, which omits F0)."""
+    k = 0 included (cf. charge_transfer_multiplet.multipole_mean_field, which omits F0)."""
     V = coulomb_cubic({"F0": F0, "F2": F2, "F4": F4})
     r = np.kron(np.asarray(rho5, complex), np.eye(2))
     h = -np.einsum("ijlk,lj->ik", V, r)

@@ -9,7 +9,7 @@ appear ~816 eV up; reproduced on Ne I 2p5 3p).  dirac_fock.py's core_hole_statio
 covers only the jj-average DF path.  Frozen orbitals mean the correlation orbitals are not
 optimised, so the kappa reductions below are lower bounds on the correlation effect.  They are converted, without
 experimental input, into effective scale factors of the DF p-d integrals by fitting the
-L23 model block (ab_initio_l23, 2p5 3d9, zero crystal field) to the CI levels:
+L23 model block (charge_transfer_multiplet, 2p5 3d9, zero crystal field) to the CI levels:
   kappa_F  scales F2(pd),  kappa_G  scales G1(pd), G3(pd),  s_zeta scales zeta_2p (Koopmans DF).
 zeta_3d is fixed at the DF value.  Spaces fixed in advance:
   C0  2p5 3d9                                 (sanity: kappa_F = kappa_G = 1 expected)
@@ -27,7 +27,7 @@ import numpy as np
 from scipy.optimize import least_squares
 
 from atomx import Atom, Basis, Correlation
-from atomx.embedding import ab_initio_l23 as ai
+from atomx.embedding import charge_transfer_multiplet as ai
 
 HARTREE_EV = 27.211386245988
 GUERRA = "--guerra" in sys.argv

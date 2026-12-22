@@ -6,13 +6,37 @@ per-version summary.
 
 ## Unreleased
 
+### Modules renamed by physical model (2026-12-22, breaking imports)
+
+Modules are now named by their physical model ([naming rule](ARCHITECTURE_DESIGN.md#naming)).
+No aliases are kept; update imports:
+
+| Old | New |
+|---|---|
+| `atomx.embedding.ab_initio_l23` | `atomx.embedding.charge_transfer_multiplet` |
+| `atomx.embedding.two_site_l23` | `atomx.embedding.two_site_multiplet` |
+| `atomx.embedding.ligand_field` (unreleased) | `atomx.embedding.embedded_cluster` |
+| `atomx.providers.pyscf_ligand_field` (unreleased) | `atomx.providers.pyscf_embedded_cluster` |
+
+Contents and signatures are unchanged. Saved outputs keep their names
+(`output/fp_xas/nio_ligand_field_*.json` etc.); archived reports cite the old module names.
+
+### Dirac-Fock 3d spin-orbit parameter fixed (2026-12-22)
+
+`embedding.native_params.dirac_fock_3d_params()["zeta_3d_eV"]` used the p-shell Landé factor
+(ζ = 2/3 Δj) and was 5/3 too large (Ni²⁺: 0.183 → 0.110 eV with the d-shell ζ = 2/5 Δj, the
+factor `charge_transfer_multiplet` already used). `one_shot.SCREENING_ZETA` is rescaled from
+0.4531 to 0.4531·5/3 so `one_shot_spectral` output is unchanged; that factor is a calibration,
+not a physical screening of ζ.
+
 ### Embedded-cluster ligand-field methods (2026-12-22)
 
-New, additive: `atomx.embedding.ligand_field` (`d_d_excitations`, `free_ion`, `METHODS`,
-`list_methods`, `fit_d8_triplets`) over the PySCF engine `atomx.providers.pyscf_ligand_field`.
-States are symmetry-defined (D2h-pure components). The default method is `nevpt2-d` with the
-`accurate` basis (def2-QZVPP metal / def2-TZVP ligand); the larger-active-space methods raise
-`ProviderContractError` when the SA-CASSCF breaks cubic symmetry (C3 guard);
+New, additive: `atomx.embedding.embedded_cluster` (`d_d_excitations`, `free_ion`, `METHODS`,
+`list_methods`, `fit_d8_triplets`) over the PySCF engine `atomx.providers.pyscf_embedded_cluster`.
+States are symmetry-defined (D2h-pure components) and the SA-CASSCF orbital optimisation is
+constrained to Oh. The default method is `nevpt2` (CAS(n_d+4,12): 3d + 3d' + eg-sigma ligands) with the
+`accurate` basis (def2-QZVPP metal / def2-TZVP ligand); any SA-CASSCF that still breaks cubic
+symmetry raises `ProviderContractError` (C3 guard);
 `basis="fast"` is for screening and tests only. Non-convergence (ROHF, SA-CASSCF) and a failed
 Madelung check raise `ProviderContractError`; nothing falls back silently.
 `scripts/fp_nio_embedded_cluster.py` is now a CLI over the library (new output names

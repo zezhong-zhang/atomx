@@ -155,7 +155,7 @@ def delta_scan(n_shell=16, deltas=(3.5, 4.79, 6.0, 7.0, 8.0, 9.0), window=None, 
     import fp_xas_atomx as F
     from fp_xas_auger_widths import doublet
 
-    from atomx.embedding import ab_initio_l23 as ai
+    from atomx.embedding import charge_transfer_multiplet as ai
     name = "NiO"
     s = F.SYSTEMS[name]
     w = F.wannier_inputs(name)
@@ -189,7 +189,7 @@ def complete_exchange(m, st, nsh, target):
     import scipy.sparse as sps
     import scipy.sparse.linalg as spla
 
-    from atomx.embedding import ab_initio_l23 as ai
+    from atomx.embedding import charge_transfer_multiplet as ai
     bath_bits = list(range(ai.ND, ai.NS)) + list(range(ai.NT, ai.NT + ai.ND * (nsh - 1)))
     allb = list(range(ai.ND)) + bath_bits
     up = [b for b in allb if (b - (0 if b < ai.NT else ai.NT)) % 2 == 0]
@@ -222,7 +222,7 @@ def auger_on_bath(n_scr=1, weiss=False, pv=False, hyb_file="nio_dmft_hybridizati
     import fp_xas_auger_widths as A
     import scipy.sparse.linalg as spla
 
-    from atomx.embedding import ab_initio_l23 as ai
+    from atomx.embedding import charge_transfer_multiplet as ai
     CA.P3_OFFSET = 400                               # keep the explicit 3p bits clear of the bath chain
     name = "NiO"
     s = F.SYSTEMS[name]
@@ -301,7 +301,7 @@ def rixs_best(n_shell=16, o_edge=-1.75, hyb_file="nio_dmft_hybridization_U6nb3.n
     import fp_xas_atomx as F
     from scipy.signal import find_peaks
 
-    from atomx.embedding import ab_initio_l23 as ai
+    from atomx.embedding import charge_transfer_multiplet as ai
     CA.P3_OFFSET = 400
     name = "NiO"
     s = F.SYSTEMS[name]
@@ -369,7 +369,7 @@ def ck_test(E_ref_eV=(4.0, 8.0, 14.0), x_exc=None):
     import fp_xas_auger_widths as A
     import scipy.sparse as sps
 
-    from atomx.embedding import ab_initio_l23 as ai
+    from atomx.embedding import charge_transfer_multiplet as ai
     HA = CA.HA
     name = "NiO"
     s = F.SYSTEMS[name]
@@ -460,7 +460,7 @@ def exchange_condition(n_shell=16, deltas=(2.5, 3.0, 3.5, 4.0, 4.8, 5.5, 6.0, 6.
     import scipy.sparse as sps
     import scipy.sparse.linalg as spla
 
-    from atomx.embedding import ab_initio_l23 as ai
+    from atomx.embedding import charge_transfer_multiplet as ai
     name = "NiO"
     s = F.SYSTEMS[name]
     w = F.wannier_inputs(name)

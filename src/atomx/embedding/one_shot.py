@@ -5,7 +5,7 @@ tables anywhere):
 
     Dirac-Fock SCF (Ni2+ 3d8)            [E1.5: Cowan-verified 0.04%]
       -> free-ion F2/F4, zeta_3d
-      -> explicit screening convention   [#26: dd x0.65, zeta x0.4531]
+      -> explicit screening convention   [#26: dd x0.65, zeta x0.7552 (= 0.4531 x 5/3, see SCREENING_ZETA)]
       -> impurity solve (E1 Lehmann)
       -> spectral function A(w) + occupation
       -> impurity-greens@1 payload with full provenance
@@ -30,7 +30,10 @@ from atomx.embedding.native_params import dirac_fock_3d_params
 
 # benchmark-consistent screening convention (hyperx ledger #26)
 SCREENING_DD = 0.6498
-SCREENING_ZETA = 0.4531
+# 0.4531 was calibrated against zeta_3d = (2/3) Delta_j (a p-shell factor); native_params now
+# uses the d-shell 0.4 Delta_j, so the factor is rescaled by 5/3 and screening * zeta is unchanged.
+# It is a calibration factor, not a physical screening of zeta.
+SCREENING_ZETA = 0.4531 * 5.0 / 3.0
 
 
 def one_shot_spectral(

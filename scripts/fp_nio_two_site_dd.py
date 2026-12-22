@@ -25,7 +25,7 @@ import fp_xas_atomx as F
 import numpy as np
 import scipy.sparse.linalg as spla
 
-from atomx.embedding import two_site_l23 as ts
+from atomx.embedding import two_site_multiplet as ts
 
 DELTA = 4.669
 T2G_BITS = [o + 2 * a + s for o in (ts.DA, ts.DB) for a in (1, 2, 4) for s in (0, 1)]

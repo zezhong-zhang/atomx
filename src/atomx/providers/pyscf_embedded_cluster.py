@@ -1,6 +1,6 @@
 """Embedded-cluster ligand-field multiplets with PySCF: SA-CASSCF + SC-NEVPT2.
 
-Physics engine behind :mod:`atomx.embedding.ligand_field` (use that front end).
+Physics engine behind :mod:`atomx.embedding.embedded_cluster` (use that front end).
 No DFT and no double counting: the d-d multiplets of an octahedral transition-metal
 ion in a rock-salt ionic crystal come from the all-electron Coulomb Hamiltonian of an
 embedded [ML6] cluster.
@@ -198,22 +198,58 @@ def _active_populations(mol, mo_act) -> list[dict[str, float]]:
     return out
 
 
-def _select_active(mf, mol, metal: str, n_d: int, active_space: str):
+def _degenerate_sets(energies: np.ndarray, idx, tol: float = 1e-5) -> list[list[int]]:
+    idx = sorted(idx, key=lambda i: energies[i])
+    out: list[list[int]] = []
+    for i in idx:
+        if out and energies[i] - energies[out[-1][-1]] < tol:
+            out[-1].append(int(i))
+        else:
+            out.append([int(i)])
+    return out
+
+
+def _best_shell(mf, mol, weights, idx, size: int, irreps: list[str]) -> list[int]:
+    """The degenerate (Oh-invariant) set of ``size`` orbitals with the largest mean weight, whose
+    D2h irreps are ``irreps`` (t2g: B1g/B2g/B3g, eg: Ag/Ag); a set is never split."""
+    from pyscf import symm
+
+    lab = symm.label_orb_symm(mol, mol.irrep_name, mol.symm_orb, mf.mo_coeff)
+    cands = [g for g in _degenerate_sets(mf.mo_energy, idx) if len(g) == size
+             and sorted(str(lab[i]) for i in g) == sorted(irreps)]
+    if not cands:
+        raise ProviderContractError(f"no complete {irreps} shell among the candidate orbitals")
+    return max(cands, key=lambda g: float(np.mean(weights[g])))
+
+
+def _select_active(mf, mol, metal: str, n_d: int, active_space: str, cubic: bool = False):
+    """Active orbitals.  With ``cubic`` every added set is a complete Oh shell (t2g + eg), chosen
+    by degenerate sets; ranking single orbitals by weight can split shells (NiO, def2-QZVPP: the
+    top five 'metal d' virtuals were a t2g' triple plus two components of another t2 triple)."""
     w3d = _minao_projector_weights(mol, mf.mo_coeff, metal, lambda lab: " 3d" in lab)
-    act = list(np.argsort(-w3d)[:5])
+    act = [int(i) for i in np.argsort(-w3d)[:5]]
     info = {"3d_weights": np.round(w3d[act], 4).tolist(), "next_3d_weight": round(float(np.sort(w3d)[-6]), 4)}
     nel = n_d
+    nocc = int((mf.mo_occ > 0).sum())
+    t2, eg = ["B1g", "B2g", "B3g"], ["Ag", "Ag"]
     if active_space in ("d+d'", "d+d'+L"):
-        nocc = int((mf.mo_occ > 0).sum())
         wv = _metal_d_weights(mol, mf.mo_coeff)
-        virt = [int(i) for i in np.argsort(-wv) if i >= nocc and i not in act][:5]
+        if cubic:
+            vidx = [i for i in range(nocc, mf.mo_coeff.shape[1]) if i not in act]
+            virt = _best_shell(mf, mol, wv, vidx, 3, t2) + _best_shell(mf, mol, wv, vidx, 2, eg)
+        else:
+            virt = [int(i) for i in np.argsort(-wv) if i >= nocc and i not in act][:5]
         info["3dprime_metal_d_weights"] = np.round(wv[virt], 4).tolist()
         act += virt
     if active_space == "d+d'+L":
         we = _minao_projector_weights(mol, mf.mo_coeff, metal, lambda lab: "3dz^2" in lab or "3dx2-y2" in lab)
-        docc = [int(i) for i in np.argsort(-we) if mf.mo_occ[i] > 1.5 and i not in act]
-        info["ligand_eg_weights"] = np.round(we[docc[:3]], 4).tolist()
-        act += docc[:2]
+        if cubic:
+            didx = [i for i in range(nocc) if mf.mo_occ[i] > 1.5 and i not in act]
+            docc = _best_shell(mf, mol, we, didx, 2, eg)
+        else:
+            docc = [int(i) for i in np.argsort(-we) if mf.mo_occ[i] > 1.5 and i not in act][:2]
+        info["ligand_eg_weights"] = np.round(we[docc], 4).tolist()
+        act += docc
         nel += 4
     return np.sort(np.asarray(act, int)), nel, info
 
@@ -261,9 +297,55 @@ def _nevpt2(mf_ref, mo, ncas: int, nelecas, civec) -> float:
     return float(mrpt.NEVPT(cc).kernel())
 
 
+def _oh_space_leak(mol, ao_ops, mo, ncore: int, ncas: int) -> float:
+    """Largest mixing between the core, active and virtual spaces under the Oh operations."""
+    sm = mol.intor("int1e_ovlp") @ mo
+    sl = [slice(0, ncore), slice(ncore, ncore + ncas), slice(ncore + ncas, mo.shape[1])]
+    leak = 0.0
+    for r in ao_ops:
+        u = sm.T @ r @ mo
+        for i, a in enumerate(sl):
+            for j, b in enumerate(sl):
+                if i != j and u[a, b].size:
+                    leak = max(leak, float(np.abs(u[a, b]).max()))
+    return leak
+
+
+def _oh_constrain(mc, mol, ao_ops) -> None:
+    """Keep the SA-CASSCF orbital optimisation on the Oh-invariant manifold.
+
+    For an Oh-invariant energy at Oh-symmetric orbitals the gradient lies in the invariant
+    subspace of orbital rotations; the projector P(K) = <U_g K U_g^T>_g (U_g = C^T S R_g C) is
+    applied to the gradient, its updates, both sides of the Hessian-vector product and every
+    rotation step, so PySCF's (non-invariant) diagonal preconditioner cannot leave the manifold."""
+    sr = [mol.intor("int1e_ovlp") @ r for r in ao_ops]
+    state = {}
+
+    def projector(mo):
+        us = [mo.T @ m @ mo for m in sr]
+
+        def pv(v):
+            k = mc.unpack_uniq_var(v)
+            return mc.pack_uniq_var(sum(u @ k @ u.T for u in us) / len(us))
+        return pv
+
+    gen0, upd0 = mc.gen_g_hop, mc.update_rotate_matrix
+
+    def gen_g_hop(mo, u, casdm1, casdm2, eris):
+        g, gupd, hop, hdiag = gen0(mo, u, casdm1, casdm2, eris)
+        pv = state["pv"] = projector(mo)
+        return pv(g), (lambda *a, **k: pv(gupd(*a, **k))), (lambda x: pv(hop(pv(x)))), hdiag
+
+    def update_rotate_matrix(dx, u0=1):
+        return upd0(state["pv"](dx) if "pv" in state else dx, u0)
+
+    mc.gen_g_hop = gen_g_hop
+    mc.update_rotate_matrix = update_rotate_matrix
+
+
 def multiplets(mf, mol, mf_ref, *, metal: str, n_d: int, active_space: str = "d+d'+L",
                correlation: str = "nevpt2", nevpt2_roots: str = "representative", group_tol_eV: float = 1e-3,
-               conv_tol: float = 1e-9, cubic: bool = True) -> dict:
+               conv_tol: float = 1e-9, cubic: bool = True, ao_ops: list[np.ndarray] | None = None) -> dict:
     """Symmetry-defined d^n multiplets: SA-CASSCF (+ SC-NEVPT2) on a converged high-spin ROHF.
 
     ``mf``/``mol`` carry D2h symmetry (metal = atom 0 at the origin); ``mf_ref`` is the same
@@ -285,7 +367,7 @@ def multiplets(mf, mol, mf_ref, *, metal: str, n_d: int, active_space: str = "d+
         raise ProviderContractError("nevpt2_roots must be 'representative' or 'all'")
     if mol.groupname != "D2h":
         raise ProviderContractError(f"multiplets needs a D2h-symmetric Mole, got {mol.groupname!r}")
-    act, nel, sel = _select_active(mf, mol, metal, n_d, active_space)
+    act, nel, sel = _select_active(mf, mol, metal, n_d, active_space, cubic=cubic)
     orbsym = np.asarray(symm.label_orb_symm(mol, mol.irrep_id, mol.symm_orb, mf.mo_coeff))
     w3d = _minao_projector_weights(mol, mf.mo_coeff, metal, lambda lab: " 3d" in lab)
     d_idx = np.sort(np.argsort(-w3d)[:5])
@@ -306,10 +388,21 @@ def multiplets(mf, mol, mf_ref, *, metal: str, n_d: int, active_space: str = "d+
     mcscf.state_average_mix_(mc, solvers, [1.0 / ntot] * ntot)
     mc.conv_tol = conv_tol
     mc.max_cycle_macro = 200
-    mc.kernel(mc.sort_mo(act, base=0))
+    mo0 = mc.sort_mo(act, base=0)
+    oh_info = None
+    if ao_ops is not None:
+        oh_info = {"initial_space_leak": _oh_space_leak(mol, ao_ops, mo0, mc.ncore, ncas)}
+        if oh_info["initial_space_leak"] > 1e-4:
+            raise ProviderContractError(
+                f"initial core/active/virtual spaces are not Oh invariant (leak {oh_info['initial_space_leak']:.2e}); "
+                "the active space is not made of complete Oh shells")
+        _oh_constrain(mc, mol, ao_ops)
+    mc.kernel(mo0)
     if not mc.converged:
         raise ProviderContractError(f"SA-CASSCF({nel},{ncas}) did not converge")
     mo = mc.mo_coeff
+    if ao_ops is not None:
+        oh_info["final_space_leak"] = _oh_space_leak(mol, ao_ops, mo, mc.ncore, ncas)
     labels, e_cas, civecs = [], [], []
     shape = (comb(ncas, nelecas[0]), comb(ncas, nelecas[1]))
     for ir, n in sorted(counts.items()):
@@ -353,7 +446,8 @@ def multiplets(mf, mol, mf_ref, *, metal: str, n_d: int, active_space: str = "d+
                 e_pt[i] = corr.get(i, corr[todo[0]])
     e_tot = e_cas + e_pt
     pops = _active_populations(mol, mo[:, mc.ncore:mc.ncore + ncas])
-    sel = dict(sel, irrep_counts={names[k]: v for k, v in counts.items()}, nevpt2_ambiguous_groups=ambiguous)
+    sel = dict(sel, irrep_counts={names[k]: v for k, v in counts.items()}, nevpt2_ambiguous_groups=ambiguous,
+               oh_constraint=oh_info)
     return {"e_casscf_Ha": e_cas, "e_total_Ha": e_tot, "groups": grp, "labels": labels, "ncas": ncas,
             "nelecas": nelecas, "selection": sel, "active_populations": pops, "casscf_e_avg_Ha": float(mc.e_tot)}
 
@@ -368,7 +462,7 @@ def _package(raw: dict, system: dict, correlation: str, active_space: str, basis
                        "casscf_eV": float(e_cas[g].mean()),
                        "energy_eV": float(e_tot[g].mean()), "spread_eV": float(np.ptp(e_tot[g]))})
     groups.sort(key=lambda x: x["energy_eV"])
-    provenance = dict(provenance, active_selection=raw["selection"])
+    provenance = dict(provenance, active_selection=raw["selection"], casscf_e_avg_Ha=raw["casscf_e_avg_Ha"])
     return LigandFieldResult(system=system, correlation=correlation, active_space=active_space, ncas=raw["ncas"],
                              nelecas=tuple(raw["nelecas"]), basis=basis, casscf_eV=e_cas, energies_eV=e_tot,
                              groups=groups, active_populations=raw["active_populations"], madelung=madelung,
@@ -413,6 +507,65 @@ def build_cluster_mol(spec: OctahedralEmbedding, basis_metal: str, basis_ligand:
     return mol, s["pc_xyz"], s["pc_q"]
 
 
+def oh_operations() -> list[np.ndarray]:
+    """The 48 operations of Oh about the origin: all 3x3 signed permutation matrices."""
+    from itertools import permutations, product
+
+    ops = []
+    for perm in permutations(range(3)):
+        for sg in product((1.0, -1.0), repeat=3):
+            m = np.zeros((3, 3))
+            for i, j in enumerate(perm):
+                m[i, j] = sg[i]
+            ops.append(m)
+    return ops
+
+
+def _real_harmonic_rotation(l: int, op: np.ndarray) -> np.ndarray:
+    """D with Y(op^-1 x) = Y(x) @ D for PySCF's real solid harmonics of angular momentum l,
+    fitted on random points (inherits PySCF's ordering, normalisation and phase conventions)."""
+    from pyscf import gto
+
+    m = gto.M(atom=[["H", (0.0, 0.0, 0.0)]], basis={"H": [[l, [1.0, 1.0]]]}, spin=1, verbose=0)
+    x = np.random.default_rng(l).normal(size=(64, 3))
+    y = m.eval_gto("GTOval_sph", x)
+    y_rot = m.eval_gto("GTOval_sph", x @ op)            # rows: (op^T x_i)^T = (op^-1 x_i)^T
+    d, *_ = np.linalg.lstsq(y, y_rot, rcond=None)
+    if np.abs(y @ d - y_rot).max() > 1e-10 * max(1.0, np.abs(y_rot).max()):
+        raise ProviderContractError(f"real-harmonic rotation fit failed for l={l}")
+    return d
+
+
+def oh_ao_representation(mol, ops: list[np.ndarray] | None = None, tol: float = 1e-6) -> list[np.ndarray]:
+    """AO matrices R_g of the Oh operations: coefficients of g(phi) are R_g @ c for phi = chi @ c.
+
+    Atom A maps to the atom at g(R_A) (same element/label, hence the same shells); each shell
+    block is kron(I_nctr, D_l(g)).  Raises when the molecule is not mapped onto itself."""
+    ops = oh_operations() if ops is None else ops
+    xyz = mol.atom_coords()
+    ao_loc = mol.ao_loc_nr()
+    shells = [[ib for ib in range(mol.nbas) if mol.bas_atom(ib) == a] for a in range(mol.natm)]
+    cache: dict[tuple[int, int], np.ndarray] = {}
+    out = []
+    for k, op in enumerate(ops):
+        r = np.zeros((mol.nao, mol.nao))
+        for a in range(mol.natm):
+            d = np.linalg.norm(xyz - op @ xyz[a], axis=1)
+            b = int(np.argmin(d))
+            if d[b] > tol or mol.atom_symbol(a) != mol.atom_symbol(b) or len(shells[a]) != len(shells[b]):
+                raise ProviderContractError(f"atom {a} has no symmetry image under Oh operation {k}")
+            for ia, ib in zip(shells[a], shells[b], strict=True):
+                lq = mol.bas_angular(ia)
+                if lq != mol.bas_angular(ib) or mol.bas_nctr(ia) != mol.bas_nctr(ib):
+                    raise ProviderContractError("symmetry-equivalent atoms carry different shells")
+                if (lq, k) not in cache:
+                    cache[(lq, k)] = _real_harmonic_rotation(lq, op)
+                blk = np.kron(np.eye(mol.bas_nctr(ia)), cache[(lq, k)])
+                r[ao_loc[ib]:ao_loc[ib + 1], ao_loc[ia]:ao_loc[ia + 1]] = blk
+        out.append(r)
+    return out
+
+
 def _d2h_copy(mol):
     """The same Mole with D2h symmetry; the frame must stay the input frame (point charges)."""
     m = mol.copy()
@@ -423,12 +576,12 @@ def _d2h_copy(mol):
     return m
 
 
-def _check_pc_d2h(xyz: np.ndarray, q: np.ndarray) -> None:
+def _check_pc_oh(xyz: np.ndarray, q: np.ndarray) -> None:
     key = {tuple(np.round(x, 6)): c for x, c in zip(xyz, q, strict=True)}
-    for sg in ((-1, 1, 1), (1, -1, 1), (1, 1, -1)):
+    for op in oh_operations():
         for x, c in zip(xyz, q, strict=True):
-            if abs(key.get(tuple(np.round(x * np.asarray(sg), 6)), np.inf) - c) > 1e-12:
-                raise ProviderContractError("point charges are not D2h invariant")
+            if abs(key.get(tuple(np.round(op @ x, 6)), np.inf) - c) > 1e-12:
+                raise ProviderContractError("point charges are not Oh invariant")
 
 
 def _ref_scf(mf_sym, mol_nosym, wrap=None):
@@ -459,8 +612,9 @@ def embedded_cluster_multiplets(spec: OctahedralEmbedding, *, correlation: str =
     if mad["max_error_meV"] > MADELUNG_TOLERANCE_MEV:
         raise ProviderContractError(f"Madelung check failed ({mad['max_error_meV']:.2f} meV); enlarge evjen_half_edge")
     mol0, xyz, q = build_cluster_mol(spec, basis_metal, basis_ligand, max_memory_mb=max_memory_mb, verbose=verbose)
-    _check_pc_d2h(xyz, q)
+    _check_pc_oh(xyz, q)
     mol = _d2h_copy(mol0)
+    ao_ops = oh_ao_representation(mol)
     mf = qmmm.mm_charge(scf.ROHF(mol), xyz, q)
     mf.conv_tol = 1e-10
     mf.max_cycle = 200
@@ -471,8 +625,8 @@ def embedded_cluster_multiplets(spec: OctahedralEmbedding, *, correlation: str =
         raise ProviderContractError("embedded ROHF did not converge")
     mf_ref = _ref_scf(mf, mol0, lambda m: qmmm.mm_charge(m, xyz, q))
     raw = multiplets(mf, mol, mf_ref, metal=spec.metal, n_d=spec.n_d, active_space=active_space,
-                     correlation=correlation, nevpt2_roots=nevpt2_roots)
-    approximations = ("embedded-cluster-ML6", "D2h-symmetry-defined-states", f"TIP-{spec.tip_element}-{spec.tip_ecp}",
+                     correlation=correlation, nevpt2_roots=nevpt2_roots, ao_ops=ao_ops)
+    approximations = ("embedded-cluster-ML6", "D2h-symmetry-defined-states", "Oh-constrained-SA-CASSCF", f"TIP-{spec.tip_element}-{spec.tip_ecp}",
                       f"evjen-point-charges-N{spec.evjen_half_edge}", f"SA-CASSCF-{active_space}",
                       "non-relativistic, no spin-orbit")
     if correlation == "nevpt2":

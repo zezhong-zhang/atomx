@@ -14,7 +14,7 @@ from pathlib import Path
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "8")
 
-from atomx.embedding.ab_initio_l23 import dirac_fock_ion  # noqa: E402
+from atomx.embedding.charge_transfer_multiplet import dirac_fock_ion  # noqa: E402
 
 IONS = {"Ti4+": (22, 0), "Fe3+": (26, 5), "Ni2+": (28, 8), "Cu2+": (29, 9)}
 OUT = Path(__file__).resolve().parents[1] / "output" / "fp_xas" / "atomic_integrals.json"

@@ -3,36 +3,43 @@
 One call, several methods; the default is the most physical method that currently passes its
 symmetry and convergence gates::
 
-    from atomx.embedding import ligand_field as lf
+    from atomx.embedding import embedded_cluster as lf
     res = lf.d_d_excitations("NiO")                    # default method (DEFAULT_METHOD)
     res.ligand_field                                   # 10Dq, B (Tanabe-Sugano fit, d8)
     lf.d_d_excitations("NiO", method="casscf-d", basis="fast")
     lf.list_methods()
 
 Methods (``METHODS``; all embedded [ML6] cluster wave-function methods, no DFT and no double
-counting, engine :mod:`atomx.providers.pyscf_ligand_field`).  States are defined by symmetry:
+counting, engine :mod:`atomx.providers.pyscf_embedded_cluster`).  States are defined by symmetry:
 D2h-pure components of the Oh multiplets, equal-weight SA-CASSCF over the whole high-spin
 manifold, SC-NEVPT2 per pure component (state-specific NEVPT2 is not invariant under rotations
 inside a degenerate manifold; Davidson mixtures shifted NiO E(3T2) by ~0.2 eV).
 
 =============  =====================================  ==========================================
-name           model                                  status (NiO, accurate basis; exp 1.1 eV)
+name           model                                  NiO E(3T2), accurate basis (exp ~1.1 eV)
 =============  =====================================  ==========================================
-nevpt2-d       SC-NEVPT2 on SA-CASSCF(n_d, 5)          default now: E(3T2) 1.196 eV
+nevpt2         SC-NEVPT2, CAS(n_d+4, 12) 3d+3d'+eg-L  default: 1.160 eV (3T1F 1.928, 3T1P 3.352)
+nevpt2-dd      SC-NEVPT2, CAS(n_d, 10) 3d + 3d'       1.070 eV
+nevpt2-d       SC-NEVPT2, CAS(n_d, 5)                 1.196 eV
+casscf         SA-CASSCF(n_d+4, 12)                   1.077 eV
 casscf-d       SA-CASSCF(n_d, 5)                      0.908 eV; ionic reference level
-nevpt2-dd      SC-NEVPT2, CAS(n_d, 10) 3d + 3d'       SA-CASSCF breaks Oh under the D2h-only
-nevpt2         SC-NEVPT2, CAS(n_d+4, 12) + eg-sigma   constraint -> rejected by the C3 guard
-casscf         SA-CASSCF(n_d+4, 12)                   until Oh-constrained orbital optimisation
 =============  =====================================  ==========================================
 
-"nevpt2" (3d + 3d' + eg-sigma ligands) is the most complete model and becomes the default once
-the orbital optimisation is constrained to Oh; ``recommended`` marks the current default.
+The SA-CASSCF orbital optimisation is constrained to Oh: the gradient, Hessian action and step
+are projected onto the totally symmetric orbital rotations (48 operations, AO representation
+built from the basis itself), and the active space is chosen as complete Oh shells.  Without the
+constraint the larger spaces converged to Oh-broken solutions (CASSCF 3T2 split 2+1); the C3
+guard still rejects any broken result.  The constrained solution is a stationary point within
+the symmetric orbital space; whether a lower broken-symmetry SA-CASSCF solution exists is not
+asserted.  The default is the most complete model ("nevpt2"), not the closest to experiment;
+the 3d -> 3d+3d' -> 3d+3d'+L sequence (1.196, 1.070, 1.160 eV) is not converged to better than
+~0.1 eV in the active space.
 
 Basis presets: "accurate" (default) = def2-QZVPP metal / def2-TZVP ligand (metal TZVP -> QZVPP
 changes E(3T2) by <= 0.02 eV; the free-ion NEVPT2 Racah reduction needs the metal g functions);
 "fast" = def2-SVP on both (screening and tests only).
 
-The DFT/Wannier charge-transfer route (scripts/fp_nio_*; ab_initio_l23) is a separate,
+The DFT/Wannier charge-transfer route (scripts/fp_nio_*; charge_transfer_multiplet) is a separate,
 lower-accuracy route for 10Dq: its double counting and d-orbital definition leave
 0.58-0.87 eV for NiO (docs/FP_XAS_L23_zh.md).
 """
@@ -44,7 +51,7 @@ from typing import Any
 import numpy as np
 
 from atomx.providers.contract import ProviderContractError
-from atomx.providers.pyscf_ligand_field import (
+from atomx.providers.pyscf_embedded_cluster import (
     BOHR_ANGSTROM,
     LigandFieldResult,
     OctahedralEmbedding,
@@ -78,17 +85,15 @@ class LigandFieldMethod:
 
 
 METHODS: dict[str, LigandFieldMethod] = {m.name: m for m in (
-    LigandFieldMethod("nevpt2-d", "nevpt2", "d",
-                      "SC-NEVPT2 on SA-CASSCF(3d), symmetry-defined states; current default", True),
-    LigandFieldMethod("casscf-d", "casscf", "d", "SA-CASSCF(3d); ionic reference level"),
-    LigandFieldMethod("nevpt2-dd", "nevpt2", "d+d'",
-                      "SC-NEVPT2 on SA-CASSCF(3d + 3d'); needs Oh-constrained orbitals (C3 guard)"),
     LigandFieldMethod("nevpt2", "nevpt2", "d+d'+L",
-                      "SC-NEVPT2 on SA-CASSCF(3d + 3d' + eg-sigma ligands); most complete, needs Oh-constrained "
-                      "orbitals (C3 guard)"),
-    LigandFieldMethod("casscf", "casscf", "d+d'+L", "SA-CASSCF(3d + 3d' + eg-sigma ligands); C3 guard"),
+                      "SC-NEVPT2 on Oh-constrained SA-CASSCF(3d + 3d' + eg-sigma ligands); most complete, "
+                      "default", True),
+    LigandFieldMethod("nevpt2-dd", "nevpt2", "d+d'", "SC-NEVPT2 on Oh-constrained SA-CASSCF(3d + 3d')"),
+    LigandFieldMethod("nevpt2-d", "nevpt2", "d", "SC-NEVPT2 on Oh-constrained SA-CASSCF(3d)"),
+    LigandFieldMethod("casscf", "casscf", "d+d'+L", "Oh-constrained SA-CASSCF(3d + 3d' + eg-sigma ligands)"),
+    LigandFieldMethod("casscf-d", "casscf", "d", "Oh-constrained SA-CASSCF(3d); ionic reference level"),
 )}
-DEFAULT_METHOD = "nevpt2-d"
+DEFAULT_METHOD = "nevpt2"
 
 BASIS_PRESETS: dict[str, tuple[str, str]] = {
     "accurate": ("def2-qzvpp", "def2-tzvp"),

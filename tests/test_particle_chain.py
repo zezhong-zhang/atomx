@@ -1,11 +1,11 @@
-"""ab_initio_l23 particle (empty) chain: ras_states_ph without particle shells == ras_states, and a
+"""charge_transfer_multiplet particle (empty) chain: ras_states_ph without particle shells == ras_states, and a
 decoupled particle chain leaves the low spectrum unchanged."""
 from __future__ import annotations
 
 import numpy as np
 import scipy.sparse.linalg as spla
 
-from atomx.embedding import ab_initio_l23 as ai
+from atomx.embedding import charge_transfer_multiplet as ai
 
 
 def _block(rng):

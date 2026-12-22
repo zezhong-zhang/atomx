@@ -3,7 +3,7 @@ double counting for the charge-transfer cluster.
 
 The cluster adds the multipole (F2, F4) d-d interaction; the PBE d levels already contain the
 aspherical part of the PBE Kohn-Sham potential of the PBE d density.  Subtracting the
-Hartree-Fock multipole field (aDC, ab_initio_l23.multipole_mean_field) assumes exact exchange;
+Hartree-Fock multipole field (aDC, charge_transfer_multiplet.multipole_mean_field) assumes exact exchange;
 here the subtracted field is what PBE contains:
     M_mm' = <d_m| v_H^asph + v_xc^PBE,asph |d_m'>,   v^asph = v - (angular average of v),
 with the atomic Ni2+ Dirac-Fock 3d radial function and core density (atomx), the PBE d density
@@ -18,7 +18,7 @@ import fp_xas_atomx as F
 import numpy as np
 from pyscf.dft import gen_grid, libxc
 
-from atomx.embedding import ab_initio_l23 as ai
+from atomx.embedding import charge_transfer_multiplet as ai
 from atomx.embedding import cluster_auger as CA
 
 C_Z2, C_XZ, C_X2Y2 = np.sqrt(5 / (16 * np.pi)), np.sqrt(15 / (4 * np.pi)), np.sqrt(15 / (16 * np.pi))

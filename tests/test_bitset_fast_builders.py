@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from atomx.embedding import ab_initio_l23 as ai
 from atomx.embedding import bitset as bs
+from atomx.embedding import charge_transfer_multiplet as ai
 
 
 def test_bitset_roundtrip_order_and_signs():
