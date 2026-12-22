@@ -51,7 +51,20 @@ def natural(Hl, U, E, layout, atom, L, band_mask):
     return np.array(cols).T
 
 
-def build(W=12.0, kgrid=(8, 8, 8), kfine=24, eta=0.08):
+def atomic(nbasis, layout, atom, L, zeta):
+    """Loewdin orbitals of one radial zeta (columns m = 0..2L), as fixed trial functions."""
+    cols = []
+    for m in range(2 * L + 1):
+        i = [n for n, (aa, _, ll, zz, mm) in enumerate(layout.labels) if aa == atom and ll == L and zz == zeta and mm == m]
+        v = np.zeros(nbasis, complex)
+        v[i[0]] = 1.0
+        cols.append(v)
+    return np.array(cols).T
+
+
+def build(W=12.0, kgrid=(8, 8, 8), kfine=24, eta=0.08, frame="dps", dtrial="natural"):
+    """frame "dps": O 2p + Ni 3d + 4s + 4p (12 WFs), "pd": O 2p + Ni 3d (8 WFs, host = O 2p only);
+    dtrial "natural" (occupied natural orbital of the two d zetas), "zeta0" / "zeta1" (one zeta)."""
     out = next(RUN.glob("OUT.*"))
     orb = re.search(r"^\s*orbital_dir\s+(\S+)", (RUN / "INPUT").read_text(), re.M)
     layout = wl.parse_layout(RUN / "STRU", orb.group(1) if orb else RUN)
@@ -66,14 +79,15 @@ def build(W=12.0, kgrid=(8, 8, 8), kfine=24, eta=0.08):
     ox = [i for i, (sp, _) in enumerate(layout.atoms) if sp == "O"][0]
     occ = ef > E
     G_op = natural(Hl, U, E, layout, ox, 1, occ)
-    G_d = natural(Hl, U, E, layout, ni, 2, occ)
+    G_d = natural(Hl, U, E, layout, ni, 2, occ) if dtrial == "natural" else atomic(
+        Hl.shape[1], layout, ni, 2, int(dtrial[-1]))
     pd = np.hstack([G_op, G_d])
     wb = (np.abs(np.einsum("kin,ij->knj", U.conj(), pd, optimize=True)) ** 2).sum(2).mean(0)
     s0 = max(range(E.shape[1] - 8), key=lambda s: wb[s:s + 8].sum())
     unocc = (ef < E) & (ef + W > E)
     G_s = natural(Hl, U, E, layout, ni, 0, unocc)
     G_p = natural(Hl, U, E, layout, ni, 1, unocc)
-    G = np.hstack([G_op, G_d, G_s, G_p])                     # order: O p(3), d(5), s(1), p(3)
+    G = np.hstack([G_op, G_d, G_s, G_p] if frame == "dps" else [G_op, G_d])   # O p(3), d(5)[, s(1), p(3)]
     nb = int(W)                                                # band-index window s0 .. s0+nb (rank-safe)
     win = np.zeros_like(E, bool)
     win[:, s0:s0 + nb] = True
@@ -93,7 +107,7 @@ def build(W=12.0, kgrid=(8, 8, 8), kfine=24, eta=0.08):
     kf = wl.mp_grid((kfine,) * 3)
     Hf = np.einsum("kr,rij->kij", np.exp(2j * np.pi * kf @ Rs.T), HWR)
     Hf = 0.5 * (Hf + Hf.conj().transpose(0, 2, 1))
-    d, h = slice(3, 8), np.r_[0:3, 8:12]
+    d, h = slice(3, 8), np.r_[0:3, 8:G.shape[1]]
     h_d = np.real(HWR[np.all(Rs == 0, 1)][0][d, d])
     eh, vhst = np.linalg.eigh(Hf[:, h][:, :, h])
     Vk = np.einsum("kab,kbn->kan", Hf[:, d][:, :, h], vhst)   # d -> host eigenstates
