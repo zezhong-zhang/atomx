@@ -16,14 +16,21 @@ manifold, SC-NEVPT2 per pure component (state-specific NEVPT2 is not invariant u
 inside a degenerate manifold; Davidson mixtures shifted NiO E(3T2) by ~0.2 eV).
 
 =============  =====================================  ==========================================
-name           model                                  NiO E(3T2), accurate basis (exp ~1.1 eV)
+name           model                                  NiO E(3T2) (exp ~1.1 eV); spin-free, eV
 =============  =====================================  ==========================================
-nevpt2         SC-NEVPT2, CAS(n_d+4, 12) 3d+3d'+eg-L  default: 1.160 eV (3T1F 1.928, 3T1P 3.352)
-nevpt2-dd      SC-NEVPT2, CAS(n_d, 10) 3d + 3d'       1.070 eV
-nevpt2-d       SC-NEVPT2, CAS(n_d, 5)                 1.196 eV
-casscf         SA-CASSCF(n_d+4, 12)                   1.077 eV
-casscf-d       SA-CASSCF(n_d, 5)                      0.908 eV; ionic reference level
+nevpt2         SC-NEVPT2, CAS(n_d+4, 12) 3d+3d'+eg-L  default: 1.204 (X2C, ANO-RCC, with SO)
+nevpt2-dd      SC-NEVPT2, CAS(n_d, 10) 3d + 3d'       1.070 (non-relativistic, def2 "accurate")
+nevpt2-d       SC-NEVPT2, CAS(n_d, 5)                 1.196 (non-relativistic, def2 "accurate")
+casscf         SA-CASSCF(n_d+4, 12)                   1.077 (non-relativistic, def2 "accurate")
+casscf-d       SA-CASSCF(n_d, 5)                      0.908 (non-relativistic); ionic reference level
 =============  =====================================  ==========================================
+
+Defaults: ``relativity="x2c"`` (spin-free X2C-1e), ``spin_orbit=True`` (SOMF, all spins of d^n,
+quasi-degenerate; fine structure in ``result.spin_orbit``), ``basis="relativistic"`` (ANO-RCC).
+For "nevpt2" (same ANO-RCC basis): non-relativistic 1.193, X2C 1.203, X2C + average-of-
+configuration orbitals 1.204 eV; the spin-orbit fine structure of 3T2g spans 1.166-1.256 eV.
+``relativity="none", spin_orbit=False, basis="accurate"`` reproduces the earlier
+non-relativistic numbers at about a third of the cost.
 
 The SA-CASSCF orbital optimisation is constrained to Oh: the gradient, Hessian action and step
 are projected onto the totally symmetric orbital rotations (48 operations, AO representation
@@ -35,7 +42,8 @@ asserted.  The default is the most complete model ("nevpt2"), not the closest to
 the 3d -> 3d+3d' -> 3d+3d'+L sequence (1.196, 1.070, 1.160 eV) is not converged to better than
 ~0.1 eV in the active space.
 
-Basis presets: "accurate" (default) = def2-QZVPP metal / def2-TZVP ligand (metal TZVP -> QZVPP
+Basis presets: "relativistic" (default) = ANO-RCC [7s6p5d3f2g1h] metal / [4s3p2d1f] ligand;
+"accurate" = def2-QZVPP metal / def2-TZVP ligand (non-relativistic contraction) (metal TZVP -> QZVPP
 changes E(3T2) by <= 0.02 eV; the free-ion NEVPT2 Racah reduction needs the metal g functions);
 "fast" = def2-SVP on both (screening and tests only).
 
@@ -98,6 +106,8 @@ DEFAULT_METHOD = "nevpt2"
 BASIS_PRESETS: dict[str, tuple[str, str]] = {
     "accurate": ("def2-qzvpp", "def2-tzvp"),
     "fast": ("def2-svp", "def2-svp"),
+    # relativistically contracted atomic natural orbitals, for relativity="x2c"
+    "relativistic": ("ano-rcc[7s6p5d3f2g1h]", "ano-rcc[4s3p2d1f]"),
 }
 
 #: Validated systems.  NiO: r0 from the ABACUS cell a = 7.884 bohr (4.172 A; exp 4.177 A).
@@ -164,7 +174,8 @@ def _attach_d8_fit(res: LigandFieldResult) -> None:
 
 
 def d_d_excitations(system: str | OctahedralEmbedding = "NiO", method: str = DEFAULT_METHOD, *,
-                    basis: str | tuple[str, str] = "accurate", nevpt2_roots: str = "representative",
+                    basis: str | tuple[str, str] = "relativistic", nevpt2_roots: str = "representative",
+                    relativity: str = "x2c", spin_orbit: bool = True,
                     threads: int | None = None, max_memory_mb: int = 60000, verbose: int = 0,
                     **overrides: Any) -> LigandFieldResult:
     """High-spin d^n multiplets of an octahedral ion in a rock-salt crystal.
@@ -172,6 +183,11 @@ def d_d_excitations(system: str | OctahedralEmbedding = "NiO", method: str = DEF
     ``system``: a name from ``SYSTEMS`` or an :class:`OctahedralEmbedding`; ``overrides``
     replace its fields (e.g. ``evjen_half_edge=8``, ``tip_ecp="stuttgart"``).  For d8 the
     result carries the Tanabe-Sugano 10Dq and B in ``result.ligand_field``.
+
+    ``relativity="x2c"``: scalar-relativistic sfX2C-1e Hamiltonian (use ``basis="relativistic"``,
+    ANO-RCC; def2 contractions are non-relativistic).  ``spin_orbit=True``: all spins of the d^n
+    manifold, average-of-configuration orbitals, SOMF spin-orbit coupling quasi-degenerately;
+    the fine structure is in ``result.spin_orbit``.
     """
     spec = SYSTEMS[system] if isinstance(system, str) and system in SYSTEMS else system
     if not isinstance(spec, OctahedralEmbedding):
@@ -181,18 +197,21 @@ def d_d_excitations(system: str | OctahedralEmbedding = "NiO", method: str = DEF
     m = _method(method)
     bm, bl = _basis(basis)
     res = embedded_cluster_multiplets(spec, correlation=m.correlation, active_space=m.active_space, basis_metal=bm,
-                                      basis_ligand=bl, nevpt2_roots=nevpt2_roots, threads=threads,
-                                      max_memory_mb=max_memory_mb, verbose=verbose)
+                                      basis_ligand=bl, nevpt2_roots=nevpt2_roots, relativity=relativity,
+                                      spin_orbit=spin_orbit, threads=threads, max_memory_mb=max_memory_mb,
+                                      verbose=verbose)
     res.provenance["method"] = method
     _attach_d8_fit(res)
     return res
 
 
-def free_ion(metal: str = "Ni", q: int = 2, n_d: int = 8, method: str = "nevpt2-d", *, basis: str = "def2-qzvpp",
-             threads: int | None = None, verbose: int = 0) -> LigandFieldResult:
+def free_ion(metal: str = "Ni", q: int = 2, n_d: int = 8, method: str = "nevpt2-d", *,
+             basis: str = "ano-rcc[7s6p5d3f2g1h]", relativity: str = "x2c", spin_orbit: bool = True,
+             threads: int | None = None,
+             verbose: int = 0) -> LigandFieldResult:
     """Free-ion anchor with the same machinery (methods without ligand orbitals only)."""
     m = _method(method)
     res = free_ion_multiplets(metal, q, n_d, correlation=m.correlation, active_space=m.active_space, basis=basis,
-                              threads=threads, verbose=verbose)
+                              relativity=relativity, spin_orbit=spin_orbit, threads=threads, verbose=verbose)
     res.provenance["method"] = method
     return res

@@ -6,6 +6,23 @@ per-version summary.
 
 ## Unreleased
 
+### Relativity and spin-orbit in the embedded-cluster methods (2026-12-23)
+
+Additive. `embedded_cluster.d_d_excitations(..., relativity="none"|"x2c", spin_orbit=False|True)`
+and the same keywords on `free_ion`; basis preset `"relativistic"` (ANO-RCC truncated to
+[7s6p5d3f2g1h] metal / [4s3p2d1f] ligand; any `"ano-rcc[...]"` string is accepted). New engine
+`atomx.providers.pyscf_spin_orbit` (Breit-Pauli SOMF operator, M_S ladder, quasi-degenerate
+coupling); results carry `LigandFieldResult.spin_orbit`. `x2c` is spin-free X2C-1e; ECP centres
+(TIPs) and point charges enter non-relativistically. With `spin_orbit=True` the orbitals are the
+average of configuration over all spins of d^n (not the high-spin average), so the spin-free
+energies differ slightly from a `spin_orbit=False` run.
+
+Defaults changed: `d_d_excitations` and `free_ion` now default to `relativity="x2c"`,
+`spin_orbit=True` and the `"relativistic"` (ANO-RCC) basis; cost is about 3.5x the previous
+default (NiO `nevpt2`: 3030 s vs 856 s). Pass `relativity="none", spin_orbit=False,
+basis="accurate"` for the previous non-relativistic result. `scripts/fp_nio_embedded_cluster.py`
+follows the library defaults (`--rel none`, `--no-so` to switch off).
+
 ### Modules renamed by physical model (2026-12-22, breaking imports)
 
 Modules are now named by their physical model ([naming rule](ARCHITECTURE_DESIGN.md#naming)).
@@ -34,8 +51,8 @@ not a physical screening of ζ.
 New, additive: `atomx.embedding.embedded_cluster` (`d_d_excitations`, `free_ion`, `METHODS`,
 `list_methods`, `fit_d8_triplets`) over the PySCF engine `atomx.providers.pyscf_embedded_cluster`.
 States are symmetry-defined (D2h-pure components) and the SA-CASSCF orbital optimisation is
-constrained to Oh. The default method is `nevpt2` (CAS(n_d+4,12): 3d + 3d' + eg-sigma ligands) with the
-`accurate` basis (def2-QZVPP metal / def2-TZVP ligand); any SA-CASSCF that still breaks cubic
+constrained to Oh. The default method is `nevpt2` (CAS(n_d+4,12): 3d + 3d' + eg-sigma ligands)
+(basis and relativity defaults: see the entry above); any SA-CASSCF that still breaks cubic
 symmetry raises `ProviderContractError` (C3 guard);
 `basis="fast"` is for screening and tests only. Non-convergence (ROHF, SA-CASSCF) and a failed
 Madelung check raise `ProviderContractError`; nothing falls back silently.

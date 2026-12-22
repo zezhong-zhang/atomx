@@ -15,23 +15,27 @@ Model (each item is stamped into ``LigandFieldResult.approximations``):
 * point charges: the rest of an Evjen cube of half edge ``evjen_half_edge * r0``
   (:func:`atomx.providers.pyscf_embedding.rocksalt_embedding`); the Madelung potential
   at the metal and ligand sites is checked against the bulk value on every run;
-* active spaces (``ACTIVE_SPACES``): "d" = CAS(n_d, 5); "d+d'" adds the 5 most metal-d-like
-  virtuals (the 3d' correlating shell); "d+d'+L" also adds the 2 doubly occupied orbitals
-  of largest metal-eg weight (the eg-sigma bonding ligand pair, ligand-to-metal charge
-  transfer in the reference);
-* state-averaged CASSCF over all states of the high-spin d^n manifold (the whole
-  M_S = S_max sector of CAS(n_d, 5)), CASCI with the averaged orbitals, SC-NEVPT2 per root.
-  With ``nevpt2_roots="representative"`` one root per degenerate group is corrected and the
-  correction is applied to the group (exact by symmetry up to the state-specific
-  numerical spread, <= 0.012 eV for NiO where all roots were computed).
+* active spaces (``ACTIVE_SPACES``): "d" = CAS(n_d, 5); "d+d'" adds the most metal-d-like
+  complete virtual t2g + eg shells (the 3d' correlating shell); "d+d'+L" also adds the doubly
+  occupied eg pair of largest metal-eg weight (the eg-sigma bonding ligand orbitals,
+  ligand-to-metal charge transfer).  Sets are chosen as whole degenerate Oh shells;
+* SA-CASSCF constrained to Oh (gradient, Hessian action and step projected onto the totally
+  symmetric orbital rotations; 48-operation AO representation built from the basis), with
+  D2h-irrep-pure states; CASCI with the averaged orbitals; SC-NEVPT2 per degenerate group;
+* relativity (``relativity``): "none" or "x2c" = spin-free X2C-1e for the all-electron atoms
+  (TIP ECPs and point charges non-relativistic); ``spin_orbit``: all spins of d^n,
+  average-of-configuration orbitals and SOMF spin-orbit coupling over all M_S components
+  (:mod:`atomx.providers.pyscf_spin_orbit`).
 
-Validation record (NiO, docs/FP_XAS_L23_zh.md "嵌入 NiO6 簇的波函数计算"): Madelung
-0.4 meV at half edge 6; free Ni2+ CASSCF 3P-3F within 0.015 eV of 15B(DF); NEVPT2/QZVPP
-kappa 0.813 vs NIST 0.821; cluster NEVPT2 E(3T2) 1.162 eV with "d+d'+L" (exp 1.1).
+Validation record (NiO, docs/FP_XAS_L23_zh.md): Madelung 0.4 meV at half edge 6; free Ni2+
+CASSCF 3P-3F within 0.015 eV of 15B(DF); NEVPT2/QZVPP kappa 0.813 vs NIST 0.821; free Ni2+
+X2C+SOMF 3F3/3F2 within 7 meV of atomx Dirac-Coulomb CI.  (The earlier "E(3T2) 1.162 eV"
+used arbitrary components of degenerate manifolds and is withdrawn.)
 """
 from __future__ import annotations
 
 import os
+import re
 import time
 from dataclasses import asdict, dataclass, field
 from math import comb
@@ -146,6 +150,7 @@ class LigandFieldResult:
     approximations: tuple[str, ...]
     provenance: dict[str, Any] = field(default_factory=dict)
     ligand_field: dict[str, Any] | None = None
+    spin_orbit: dict[str, Any] | None = None
 
     def excitations(self) -> list[tuple[int, float]]:
         """(degeneracy, energy above the ground group) for every group above the ground."""
@@ -272,17 +277,40 @@ def _xor(ids) -> int:
     return x
 
 
-def _manifold_irrep_counts(d_orbsym, n_d: int) -> dict[int, int]:
-    """States per D2h irrep of the high-spin d^n manifold (= M_S = S_max determinants per irrep)."""
+def _manifold_irrep_counts(d_orbsym, n_d: int, two_s: int | None = None) -> dict[int, int]:
+    """States of spin S per D2h irrep in the d^n manifold (default: high spin):
+    N_det(M_S = S) - N_det(M_S = S + 1), irrep by irrep."""
     from itertools import combinations
 
-    na = min(n_d, 5)
-    out: dict[int, int] = {}
-    for a in combinations(range(5), na):
-        for b in combinations(range(5), n_d - na):
-            ir = _xor(d_orbsym[list(a)]) ^ _xor(d_orbsym[list(b)])
-            out[ir] = out.get(ir, 0) + 1
-    return out
+    two_smax = 2 * min(n_d, 5) - n_d
+    two_s = two_smax if two_s is None else two_s
+
+    def ndet(two_m: int) -> dict[int, int]:
+        out: dict[int, int] = {}
+        if two_m > two_smax:
+            return out
+        na = (n_d + two_m) // 2
+        for a in combinations(range(5), na):
+            for b in combinations(range(5), n_d - na):
+                ir = _xor(d_orbsym[list(a)]) ^ _xor(d_orbsym[list(b)])
+                out[ir] = out.get(ir, 0) + 1
+        return out
+
+    hi, lo = ndet(two_s), ndet(two_s + 2)
+    return {ir: n - lo.get(ir, 0) for ir, n in hi.items() if n - lo.get(ir, 0) > 0}
+
+
+SPIN_PENALTY_HA = 1.0   # fix_spin_ shift for lower-spin roots; S^2 of every root is checked
+
+
+def _spin_solver(fs, two_s: int, two_smax: int):
+    from pyscf import fci
+
+    fs.spin = two_s
+    if two_s < two_smax:
+        s = two_s / 2.0
+        fs = fci.addons.fix_spin_(fs, shift=SPIN_PENALTY_HA, ss=s * (s + 1))
+    return fs
 
 
 def _nevpt2(mf_ref, mo, ncas: int, nelecas, civec) -> float:
@@ -345,17 +373,25 @@ def _oh_constrain(mc, mol, ao_ops) -> None:
 
 def multiplets(mf, mol, mf_ref, *, metal: str, n_d: int, active_space: str = "d+d'+L",
                correlation: str = "nevpt2", nevpt2_roots: str = "representative", group_tol_eV: float = 1e-3,
-               conv_tol: float = 1e-9, cubic: bool = True, ao_ops: list[np.ndarray] | None = None) -> dict:
+               conv_tol: float = 1e-9, cubic: bool = True, ao_ops: list[np.ndarray] | None = None,
+               spin_orbit: bool = False, so_one_center: bool = True) -> dict:
     """Symmetry-defined d^n multiplets: SA-CASSCF (+ SC-NEVPT2) on a converged high-spin ROHF.
 
     ``mf``/``mol`` carry D2h symmetry (metal = atom 0 at the origin); ``mf_ref`` is the same
     Hamiltonian without symmetry, used only to evaluate NEVPT2.  States are the D2h-irrep-pure
     eigenstates of the symmetry-adapted CASCI; the state average gives every component of the
-    high-spin manifold equal weight, so the orbitals keep the full point-group symmetry.
+    manifold equal weight, so the orbitals keep the full point-group symmetry.
     SC-NEVPT2 is state specific and not invariant under rotations inside a degenerate manifold
     (NiO 3T2: pure components 1.107 eV, (B1g+B2g)/sqrt2 1.296 eV, def2-SVP); irrep-pure
     components are the group-defined choice.  A group with two components in one D2h irrep has
     no unique pure basis: all its members are corrected and the spread is reported.
+
+    Without ``spin_orbit`` the states are the high-spin manifold and the orbitals are averaged
+    over it.  With ``spin_orbit`` every spin of the d^n manifold is included, the orbitals are
+    the average of configuration (state weights proportional to 2S+1), and the SOMF spin-orbit
+    operator couples all M_S components quasi-degenerately (:mod:`atomx.providers.pyscf_spin_orbit`),
+    once with CASCI and once with the correlated diagonal.  ``so_one_center`` restricts the
+    two-electron SOMF term to the metal atom.
     """
     from pyscf import fci, mcscf, symm
 
@@ -371,21 +407,23 @@ def multiplets(mf, mol, mf_ref, *, metal: str, n_d: int, active_space: str = "d+
     orbsym = np.asarray(symm.label_orb_symm(mol, mol.irrep_id, mol.symm_orb, mf.mo_coeff))
     w3d = _minao_projector_weights(mol, mf.mo_coeff, metal, lambda lab: " 3d" in lab)
     d_idx = np.sort(np.argsort(-w3d)[:5])
-    counts = _manifold_irrep_counts(orbsym[d_idx], n_d)
-    names = {ir: symm.irrep_id2name("D2h", ir) for ir in counts}
+    two_smax = 2 * min(n_d, 5) - n_d
+    spins = list(range(two_smax, -1, -2)) if spin_orbit else [two_smax]
+    counts = {ts: _manifold_irrep_counts(orbsym[d_idx], n_d, ts) for ts in spins}
+    names = {ir: symm.irrep_id2name("D2h", ir) for c in counts.values() for ir in c}
     ncas = len(act)
-    ms = min(n_d, 5) - (n_d - min(n_d, 5))
-    nelecas = ((nel + ms) // 2, (nel - ms) // 2)
-    ntot = sum(counts.values())
-    solvers = []
-    for ir, n in sorted(counts.items()):
-        fs = fci.direct_spin1_symm.FCI(mol)
-        fs.wfnsym = names[ir]
-        fs.nroots = n
-        fs.spin = ms
-        solvers.append(fs)
-    mc = mcscf.CASSCF(mf, ncas, nelecas)
-    mcscf.state_average_mix_(mc, solvers, [1.0 / ntot] * ntot)
+    nelec_of = {ts: ((nel + ts) // 2, (nel - ts) // 2) for ts in spins}
+    solvers, weights = [], []
+    for ts in spins:
+        for ir, n in sorted(counts[ts].items()):
+            fs = fci.direct_spin1_symm.FCI(mol)
+            fs.wfnsym = names[ir]
+            fs.nroots = n
+            solvers.append(_spin_solver(fs, ts, two_smax))
+            weights += [float(ts + 1)] * n
+    weights = list(np.asarray(weights) / np.sum(weights))
+    mc = mcscf.CASSCF(mf, ncas, nelec_of[two_smax])
+    mcscf.state_average_mix_(mc, solvers, weights)
     mc.conv_tol = conv_tol
     mc.max_cycle_macro = 200
     mo0 = mc.sort_mo(act, base=0)
@@ -403,53 +441,105 @@ def multiplets(mf, mol, mf_ref, *, metal: str, n_d: int, active_space: str = "d+
     mo = mc.mo_coeff
     if ao_ops is not None:
         oh_info["final_space_leak"] = _oh_space_leak(mol, ao_ops, mo, mc.ncore, ncas)
-    labels, e_cas, civecs = [], [], []
-    shape = (comb(ncas, nelecas[0]), comb(ncas, nelecas[1]))
-    for ir, n in sorted(counts.items()):
-        ci = mcscf.CASCI(mf, ncas, nelecas)
-        ci.fcisolver.wfnsym = names[ir]
-        ci.fcisolver.nroots = n
-        ci.verbose = 0
-        ci.kernel(mo)
-        vecs = [ci.ci] if n == 1 else list(ci.ci)
-        for k, (e, v) in enumerate(zip(np.atleast_1d(ci.e_tot), vecs, strict=True)):
-            v = np.asarray(v).reshape(shape)
-            labels.append(f"{names[ir]}#{k}")
-            e_cas.append(float(e))
-            civecs.append(v)
-    e_cas = np.asarray(e_cas)
+    states: list[dict] = []
+    for ts in spins:
+        ne = nelec_of[ts]
+        shape = (comb(ncas, ne[0]), comb(ncas, ne[1]))
+        s = ts / 2.0
+        for ir, n in sorted(counts[ts].items()):
+            ci = mcscf.CASCI(mf, ncas, ne)
+            ci.fcisolver.wfnsym = names[ir]
+            ci.fcisolver = _spin_solver(ci.fcisolver, ts, two_smax)
+            ci.fcisolver.nroots = n
+            ci.verbose = 0
+            ci.kernel(mo)
+            vecs = [ci.ci] if n == 1 else list(ci.ci)
+            for k, (e, v) in enumerate(zip(np.atleast_1d(ci.e_tot), vecs, strict=True)):
+                v = np.asarray(v).reshape(shape)
+                ss = fci.spin_op.spin_square(v, ncas, ne)[0]
+                if abs(ss - s * (s + 1)) > 1e-4:
+                    raise ProviderContractError(f"CASCI root {names[ir]}#{k} has S^2 {ss:.4f}, expected {s * (s + 1)}")
+                label = f"{names[ir]}#{k}" if ts == two_smax else f"{ts + 1}{names[ir]}#{k}"
+                states.append({"label": label, "two_s": ts, "irrep": names[ir], "root": k, "nelec": ne, "ci": v,
+                               "e_cas": float(e)})
     if cubic:
         # Oh contains C3 (x -> y -> z), which permutes B1g -> B2g -> B3g: the k-th root of the
         # three irreps must be degenerate.  A D2h-constrained SA-CASSCF can slide to an Oh-broken
         # stationary point; that is a method artefact and is rejected, not reported.
-        by = {lab: e for lab, e in zip(labels, e_cas, strict=True)}
-        n_b = counts.get(next(k for k, v in names.items() if v == "B1g"), 0)
-        for k in range(n_b):
-            trio = [by.get(f"{b}#{k}") for b in ("B1g", "B2g", "B3g")]
-            if None in trio or np.ptp(trio) * HARTREE_EV > group_tol_eV:
-                raise ProviderContractError(
-                    f"SA-CASSCF({nel},{ncas}) broke cubic symmetry: B1g/B2g/B3g root {k} spread "
-                    f"{np.ptp([t for t in trio if t is not None]) * HARTREE_EV:.4f} eV (Oh-constrained orbital "
-                    "optimisation is not available in this engine)")
-    grp = _groups((e_cas - e_cas.min()) * HARTREE_EV, group_tol_eV)
-    e_pt = np.zeros(len(e_cas))
+        for ts in spins:
+            by = {(st["irrep"], st["root"]): st["e_cas"] for st in states if st["two_s"] == ts}
+            n_b = max([k + 1 for (irn, k) in by if irn == "B1g"], default=0)
+            for k in range(n_b):
+                trio = [by.get((b, k)) for b in ("B1g", "B2g", "B3g")]
+                if None in trio or np.ptp(trio) * HARTREE_EV > group_tol_eV:
+                    raise ProviderContractError(
+                        f"SA-CASSCF({nel},{ncas}) broke cubic symmetry: 2S={ts} B1g/B2g/B3g root {k} spread "
+                        f"{np.ptp([t for t in trio if t is not None]) * HARTREE_EV:.4f} eV")
+    e_min = min(st["e_cas"] for st in states)
     ambiguous = []
-    if correlation == "nevpt2":
+    groups_by_spin = {}
+    for ts in spins:
+        idx = [i for i, st in enumerate(states) if st["two_s"] == ts]
+        e_rel = np.array([(states[i]["e_cas"] - e_min) * HARTREE_EV for i in idx])
+        grp = [[idx[j] for j in g] for g in _groups(e_rel, group_tol_eV)]
+        groups_by_spin[ts] = grp
         for g in grp:
-            irs = [labels[i].split("#")[0] for i in g]
+            irs = [states[i]["irrep"] for i in g]
             unique = len(set(irs)) == len(irs)
             if not unique:
-                ambiguous.append([labels[i] for i in g])
+                ambiguous.append([states[i]["label"] for i in g])
+            if correlation != "nevpt2":
+                for i in g:
+                    states[i]["e_pt"] = 0.0
+                continue
             todo = g if (nevpt2_roots == "all" or not unique) else g[:1]
-            corr = {i: _nevpt2(mf_ref, mo, ncas, nelecas, civecs[i]) for i in todo}
+            corr = {i: _nevpt2(mf_ref, mo, ncas, states[i]["nelec"], states[i]["ci"]) for i in todo}
             for i in g:
-                e_pt[i] = corr.get(i, corr[todo[0]])
-    e_tot = e_cas + e_pt
+                states[i]["e_pt"] = corr.get(i, corr[todo[0]])
+    group_spread_eV = 0.0
+    for grp in groups_by_spin.values():
+        for g in grp:
+            mean_pt = float(np.mean([states[i]["e_pt"] for i in g]))
+            group_spread_eV = max(group_spread_eV, float(np.ptp([states[i]["e_pt"] for i in g])) * HARTREE_EV)
+            for i in g:
+                states[i]["e_tot"] = states[i]["e_cas"] + states[i]["e_pt"]
+                # symmetrised diagonal for spin-orbit coupling: SC-NEVPT2 is not invariant inside a
+                # degenerate manifold, so each group carries its mean correction (spread reported)
+                states[i]["e_tot_sym"] = states[i]["e_cas"] + mean_pt
+    hs = [i for i, st in enumerate(states) if st["two_s"] == two_smax]
+    pos = {i: j for j, i in enumerate(hs)}
     pops = _active_populations(mol, mo[:, mc.ncore:mc.ncore + ncas])
-    sel = dict(sel, irrep_counts={names[k]: v for k, v in counts.items()}, nevpt2_ambiguous_groups=ambiguous,
-               oh_constraint=oh_info)
-    return {"e_casscf_Ha": e_cas, "e_total_Ha": e_tot, "groups": grp, "labels": labels, "ncas": ncas,
-            "nelecas": nelecas, "selection": sel, "active_populations": pops, "casscf_e_avg_Ha": float(mc.e_tot)}
+    sel = dict(sel, irrep_counts={names[k]: v for k, v in counts[two_smax].items()}, nevpt2_ambiguous_groups=ambiguous,
+               oh_constraint=oh_info, orbital_average="configuration" if spin_orbit else "high-spin manifold")
+    raw = {"e_casscf_Ha": np.array([states[i]["e_cas"] for i in hs]),
+           "e_total_Ha": np.array([states[i]["e_tot"] for i in hs]),
+           "groups": [[pos[i] for i in g] for g in groups_by_spin[two_smax]],
+           "labels": [states[i]["label"] for i in hs], "ncas": ncas, "nelecas": nelec_of[two_smax], "selection": sel,
+           "active_populations": pops, "casscf_e_avg_Ha": float(mc.e_tot)}
+    if spin_orbit:
+        from atomx.providers import pyscf_spin_orbit as so
+
+        t_so = time.time()
+        m_ao = so.somf_ao(mol, mc.make_rdm1(), one_center_atom=0 if so_one_center else None)
+        c_act = mo[:, mc.ncore:mc.ncore + ncas]
+        w = so.active_so_integrals(m_ao, c_act)
+        keys = ("e_cas", "e_tot_sym") if correlation == "nevpt2" else ("e_cas",)
+        fs = so.quasi_degenerate(states, w, ncas, energy_keys=keys)
+        fs = fs if len(keys) > 1 else {"e_cas": fs}
+        e_tot_min = min(st["e_tot"] for st in states)
+        raw["spin_orbit"] = {
+            "casscf": fs["e_cas"], "correlated": fs.get("e_tot_sym", fs["e_cas"]),
+            "correlated_diagonal": ("group-mean SC-NEVPT2 correction per degenerate spin-free group; max in-group "
+                                    f"spread {group_spread_eV:.4f} eV (QD-NEVPT2 not implemented)")
+            if correlation == "nevpt2" else None,
+            "nevpt2_group_spread_eV": group_spread_eV,
+            "spin_free_states": [{"label": st["label"], "two_s": st["two_s"],
+                                  "casscf_eV": (st["e_cas"] - e_min) * HARTREE_EV,
+                                  "energy_eV": (st["e_tot"] - e_tot_min) * HARTREE_EV} for st in states],
+            "zeta_3d_eV": (so.zeta_from_w(w, c_act, mol)[0] * HARTREE_EV if ncas == 5 else None),
+            "two_electron_term": "one-centre (metal)" if so_one_center else "all-centre",
+            "seconds": round(time.time() - t_so, 1)}
+    return raw
 
 
 def _package(raw: dict, system: dict, correlation: str, active_space: str, basis: dict, madelung: dict,
@@ -466,7 +556,8 @@ def _package(raw: dict, system: dict, correlation: str, active_space: str, basis
     return LigandFieldResult(system=system, correlation=correlation, active_space=active_space, ncas=raw["ncas"],
                              nelecas=tuple(raw["nelecas"]), basis=basis, casscf_eV=e_cas, energies_eV=e_tot,
                              groups=groups, active_populations=raw["active_populations"], madelung=madelung,
-                             approximations=approximations, provenance=provenance)
+                             approximations=approximations, provenance=provenance,
+                             spin_orbit=raw.get("spin_orbit"))
 
 
 def _provenance(t0: float, threads: int) -> dict:
@@ -484,22 +575,105 @@ def _threads(threads: int | None) -> int:
     return n
 
 
+RELATIVITY = ("none", "x2c")
+
+
+def resolve_basis(name: str, element: str):
+    """PySCF basis for ``element``.  ``"ano-rcc[7s6p5d3f2g1h]"`` keeps the first n contracted
+    functions of each angular momentum of ANO-RCC (atomic natural orbitals are ordered by
+    occupation, so leading columns are the standard truncation); other names go to PySCF."""
+    from pyscf import gto
+
+    m = re.fullmatch(r"ano-rcc\[((?:\d+[spdfghi])+)\]", name.strip().lower())
+    if not m:
+        return name
+    want = {"spdfghi".index(l): int(n) for n, l in re.findall(r"(\d+)([spdfghi])", m.group(1))}
+    out = []
+    for shell in gto.basis.load("ano-rcc", element):
+        l, rows = shell[0], shell[1:]
+        k = want.get(l, 0)
+        if k == 0:
+            continue
+        if k > len(rows[0]) - 1:
+            raise ProviderContractError(f"ANO-RCC {element} has {len(rows[0]) - 1} contracted l={l} functions, "
+                                        f"{k} requested")
+        out.append([l] + [[r[0]] + list(r[1:1 + k]) for r in rows])
+    if set(want) - {sh[0] for sh in out}:
+        raise ProviderContractError(f"ANO-RCC {element} lacks some requested angular momenta {sorted(want)}")
+    return out
+
+
+class _FixedHcore:
+    """Stands in for PySCF's spin-free X2C helper: returns a precomputed one-electron Hamiltonian
+    (so wrappers such as QM/MM point charges still add their terms on top)."""
+
+    def __init__(self, h: np.ndarray):
+        self.h = h
+
+    def get_hcore(self, mol=None) -> np.ndarray:
+        return self.h.copy()   # callers (QM/MM) add their terms in place
+
+    def dump_flags(self, verbose=None):
+        return self
+
+    def reset(self, mol=None):
+        return self
+
+
+def x2c_hcore(mol, ghost_mol=None) -> np.ndarray:
+    """Spin-free X2C-1e one-electron Hamiltonian.  PySCF's sfX2C rejects ECPs; with ECP centres
+    the decoupling is done for the all-electron nuclei (``ghost_mol``: same AO basis, ECP
+    centres without charge or ECP) and the ECP centres' effective nuclear charge and ECP are
+    added non-relativistically, as the external point charges are."""
+    from pyscf.x2c import sfx2c1e
+
+    if not mol.has_ecp():
+        return sfx2c1e.SpinFreeX2CHelper(mol).get_hcore(mol)
+    if ghost_mol is None or ghost_mol.nao != mol.nao or ghost_mol.has_ecp():
+        raise ProviderContractError("x2c with ECP centres needs a ghost-centre Mole with the same AO basis")
+    if not np.allclose(ghost_mol.intor("int1e_ovlp"), mol.intor("int1e_ovlp"), atol=1e-12):
+        raise ProviderContractError("ghost-centre Mole does not reproduce the AO basis")
+    h = sfx2c1e.SpinFreeX2CHelper(ghost_mol).get_hcore(ghost_mol)
+    return h + mol.intor("int1e_nuc") - ghost_mol.intor("int1e_nuc") + mol.intor_symmetric("ECPscalar")
+
+
+def _scf(mol, relativity: str, hcore: np.ndarray | None = None):
+    from pyscf import scf
+
+    if relativity not in RELATIVITY:
+        raise ProviderContractError(f"relativity must be one of {RELATIVITY}, got {relativity!r}")
+    mf = scf.ROHF(mol)
+    if relativity == "none":
+        return mf
+    mf = mf.sfx2c1e()
+    mf.with_x2c = _FixedHcore(x2c_hcore(mol) if hcore is None else hcore)
+    return mf
+
+
 def build_cluster_mol(spec: OctahedralEmbedding, basis_metal: str, basis_ligand: str, *, max_memory_mb: int = 60000,
-                      verbose: int = 0):
-    """PySCF Mole of the [ML6] cluster with TIPs, plus the point charges (Angstrom)."""
+                      verbose: int = 0, ghost_tips: bool = False):
+    """PySCF Mole of the [ML6] cluster with TIPs, plus the point charges (Angstrom).
+
+    ``ghost_tips``: the TIP centres keep their basis functions but carry no charge and no ECP
+    (same AO basis and order); used to build the scalar-relativistic Hamiltonian of the
+    all-electron atoms."""
     _require_pyscf()
     from pyscf import gto
 
     s = spec.sites()
-    tip = spec.tip_element + _TIP_LABEL
+    tip = ("ghost-" if ghost_tips else "") + spec.tip_element + _TIP_LABEL
     atoms = [[spec.metal, (0.0, 0.0, 0.0)]] + [[spec.ligand, tuple(x)] for x in s["ligands"]] + \
         [[tip, tuple(x)] for x in s["tips"]]
     z_m, z_l = gto.charge(spec.metal), gto.charge(spec.ligand)
     n_elec = (z_m - spec.q_metal) + 6 * (z_l - spec.q_ligand)
     charge = int(round(z_m + 6 * z_l + 18 * spec.q_metal - n_elec))
     na, nb = spec.spin_electrons
-    mol = gto.M(atom=atoms, basis={spec.metal: basis_metal, spec.ligand: basis_ligand, tip: _TIGHT_S},
-                ecp={tip: spec.tip_ecp}, charge=charge, spin=na - nb, verbose=verbose, max_memory=max_memory_mb)
+    mol = gto.M(atom=atoms, basis={spec.metal: resolve_basis(basis_metal, spec.metal),
+                                   spec.ligand: resolve_basis(basis_ligand, spec.ligand), tip: _TIGHT_S},
+                ecp={} if ghost_tips else {tip: spec.tip_ecp}, charge=charge - (18 * spec.q_metal if ghost_tips else 0),
+                spin=na - nb, verbose=verbose, max_memory=max_memory_mb)
+    if ghost_tips:
+        return mol, s["pc_xyz"], s["pc_q"]
     zeff = mol.atom_charges()[7:]
     if not np.allclose(zeff, spec.q_metal):
         raise ProviderContractError(f"TIP ECP {spec.tip_element}/{spec.tip_ecp} has Zeff {zeff[0]}, "
@@ -597,14 +771,28 @@ def _ref_scf(mf_sym, mol_nosym, wrap=None):
     return mf
 
 
+def _rel_approximations(relativity: str, spin_orbit: bool, one_center: bool) -> tuple[str, ...]:
+    out = ("scalar-relativistic sfX2C-1e (point charges non-relativistic)" if relativity == "x2c"
+           else "non-relativistic",)
+    if spin_orbit:
+        out += ("spin-orbit: Breit-Pauli SOMF (SSO+SOO) quasi-degenerate over all spins of d^n"
+                + (", two-electron term one-centre (metal)" if one_center else "")
+                + (", picture change not applied" if relativity == "x2c" else ""),
+                "orbitals: average of configuration over all spins")
+    else:
+        out += ("no spin-orbit",)
+    return out
+
+
 def embedded_cluster_multiplets(spec: OctahedralEmbedding, *, correlation: str = "nevpt2",
                                 active_space: str = "d+d'+L", basis_metal: str = "def2-qzvpp",
                                 basis_ligand: str = "def2-tzvp", nevpt2_roots: str = "representative",
+                                relativity: str = "none", spin_orbit: bool = False, so_one_center: bool = True,
                                 threads: int | None = None, max_memory_mb: int = 60000,
                                 verbose: int = 0) -> LigandFieldResult:
     """d^n multiplets of the embedded [ML6] cluster (see the module docstring for the model)."""
     _require_pyscf()
-    from pyscf import qmmm, scf
+    from pyscf import qmmm
 
     t0 = time.time()
     nthr = _threads(threads)
@@ -615,7 +803,11 @@ def embedded_cluster_multiplets(spec: OctahedralEmbedding, *, correlation: str =
     _check_pc_oh(xyz, q)
     mol = _d2h_copy(mol0)
     ao_ops = oh_ao_representation(mol)
-    mf = qmmm.mm_charge(scf.ROHF(mol), xyz, q)
+    hcore = None
+    if relativity == "x2c":
+        ghost, _, _ = build_cluster_mol(spec, basis_metal, basis_ligand, max_memory_mb=max_memory_mb, ghost_tips=True)
+        hcore = x2c_hcore(mol0, ghost)
+    mf = qmmm.mm_charge(_scf(mol, relativity, hcore), xyz, q)
     mf.conv_tol = 1e-10
     mf.max_cycle = 200
     mf.kernel()
@@ -623,41 +815,49 @@ def embedded_cluster_multiplets(spec: OctahedralEmbedding, *, correlation: str =
         mf = mf.newton().run()
     if not mf.converged:
         raise ProviderContractError("embedded ROHF did not converge")
-    mf_ref = _ref_scf(mf, mol0, lambda m: qmmm.mm_charge(m, xyz, q))
+    mf_ref = _ref_scf(mf, mol0, lambda m: qmmm.mm_charge(_scf(m.mol, relativity, hcore), xyz, q))
     raw = multiplets(mf, mol, mf_ref, metal=spec.metal, n_d=spec.n_d, active_space=active_space,
-                     correlation=correlation, nevpt2_roots=nevpt2_roots, ao_ops=ao_ops)
+                     correlation=correlation, nevpt2_roots=nevpt2_roots, ao_ops=ao_ops, spin_orbit=spin_orbit,
+                     so_one_center=so_one_center)
     approximations = ("embedded-cluster-ML6", "D2h-symmetry-defined-states", "Oh-constrained-SA-CASSCF", f"TIP-{spec.tip_element}-{spec.tip_ecp}",
-                      f"evjen-point-charges-N{spec.evjen_half_edge}", f"SA-CASSCF-{active_space}",
-                      "non-relativistic, no spin-orbit")
+                      f"evjen-point-charges-N{spec.evjen_half_edge}", f"SA-CASSCF-{active_space}"
+                      ) + _rel_approximations(relativity, spin_orbit, so_one_center)
+    if relativity == "x2c" and not all(b.lower().startswith("ano-rcc") for b in (basis_metal, basis_ligand)):
+        approximations += ("X2C with a non-relativistically contracted basis",)
     if correlation == "nevpt2":
         approximations += ("SC-NEVPT2" + ("-representative-root-per-group" if nevpt2_roots == "representative" else ""),)
     system = {k: v for k, v in asdict(spec).items()}
     return _package(raw, system, correlation, active_space, {spec.metal: basis_metal, spec.ligand: basis_ligand},
-                    mad, approximations, dict(_provenance(t0, nthr), nao=mol.nao, rohf_energy_Ha=float(mf.e_tot)))
+                    mad, approximations, dict(_provenance(t0, nthr), nao=mol.nao, rohf_energy_Ha=float(mf.e_tot),
+                                              relativity=relativity))
 
 
 def free_ion_multiplets(metal: str, q: int, n_d: int, *, correlation: str = "nevpt2", active_space: str = "d",
-                        basis: str = "def2-qzvpp", nevpt2_roots: str = "representative", threads: int | None = None,
-                        max_memory_mb: int = 60000, verbose: int = 0) -> LigandFieldResult:
+                        basis: str = "def2-qzvpp", nevpt2_roots: str = "representative", relativity: str = "none",
+                        spin_orbit: bool = False, threads: int | None = None, max_memory_mb: int = 60000,
+                        verbose: int = 0) -> LigandFieldResult:
     """Free-ion d^n multiplets with the same machinery (the anchor of the cluster method)."""
     _require_pyscf()
-    from pyscf import gto, scf
+    from pyscf import gto
 
     if active_space == "d+d'+L":
         raise ProviderContractError("a free ion has no ligand orbitals; use 'd' or \"d+d'\"")
     t0 = time.time()
     nthr = _threads(threads)
     na = min(n_d, 5)
-    mol0 = gto.M(atom=[[metal, (0.0, 0.0, 0.0)]], basis=basis, charge=q, spin=2 * na - n_d, verbose=verbose,
-                 max_memory=max_memory_mb)
+    mol0 = gto.M(atom=[[metal, (0.0, 0.0, 0.0)]], basis={metal: resolve_basis(basis, metal)}, charge=q,
+                 spin=2 * na - n_d, verbose=verbose, max_memory=max_memory_mb)
     if mol0.nelectron != gto.charge(metal) - q:
         raise ProviderContractError("inconsistent free-ion charge")
     mol = _d2h_copy(mol0)
-    mf = scf.ROHF(mol).run()
+    hcore = x2c_hcore(mol0) if relativity == "x2c" else None
+    mf = _scf(mol, relativity, hcore).run()
     if not mf.converged:
         raise ProviderContractError("free-ion ROHF did not converge")
-    raw = multiplets(mf, mol, _ref_scf(mf, mol0), metal=metal, n_d=n_d, active_space=active_space,
-                     correlation=correlation, nevpt2_roots=nevpt2_roots, cubic=False)
+    mf_ref = _ref_scf(mf, mol0, lambda m: _scf(m.mol, relativity, hcore))
+    raw = multiplets(mf, mol, mf_ref, metal=metal, n_d=n_d, active_space=active_space, correlation=correlation,
+                     nevpt2_roots=nevpt2_roots, cubic=False, spin_orbit=spin_orbit, so_one_center=False)
     return _package(raw, {"metal": metal, "q_metal": q, "n_d": n_d, "label": f"free {metal}{q}+"}, correlation,
-                    active_space, {metal: basis}, {}, ("free-ion", f"SA-CASSCF-{active_space}", "non-relativistic"),
-                    dict(_provenance(t0, nthr), nao=mol.nao))
+                    active_space, {metal: basis}, {},
+                    ("free-ion", f"SA-CASSCF-{active_space}") + _rel_approximations(relativity, spin_orbit, False),
+                    dict(_provenance(t0, nthr), nao=mol.nao, relativity=relativity))

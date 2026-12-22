@@ -59,6 +59,10 @@ def test_method_registry_and_rejections():
         lf.d_d_excitations("NiO", basis="huge")
     with pytest.raises(ProviderContractError):
         lf.d_d_excitations("CoO")
+    import inspect
+
+    sig = inspect.signature(lf.d_d_excitations).parameters        # most physical defaults
+    assert (sig["relativity"].default, sig["spin_orbit"].default, sig["basis"].default) == ("x2c", True, "relativistic")
     with pytest.raises(ProviderContractError):
         lf.OctahedralEmbedding("Ni", "O", 2.0, -1.0, 2.086, 8)
 
@@ -67,7 +71,7 @@ def test_method_registry_and_rejections():
 def test_free_ni2_casscf_3p_3f_matches_racah_15b():
     """CASSCF of the d8 free ion: E(3P) - E(3F) = 15 B of the HF-like radial function;
     against the independent Cowan free-ion F2/F4 (2.453 eV); measured 2.468 (def2-SVP)."""
-    res = lf.free_ion("Ni", 2, 8, method="casscf-d", basis="def2-svp", threads=4)
+    res = lf.free_ion("Ni", 2, 8, method="casscf-d", basis="def2-svp", relativity="none", spin_orbit=False, threads=4)
     assert [g["degeneracy"] for g in res.groups] == [7, 3]
     b15 = 15 * (COWAN_NI2_FREE_ION["F2"] / 49 - 5 * COWAN_NI2_FREE_ION["F4"] / 441)
     assert res.excitations()[0][1] == pytest.approx(b15, abs=0.05)
@@ -118,7 +122,7 @@ def test_active_space_is_complete_oh_shells():
 def test_nio_cluster_casscf_d_fast_regression():
     """Embedded NiO6, SA-CASSCF(8,5), def2-SVP: Oh pattern and E(3T2) 0.8954 eV
     (scripts/fp_nio_embedded_cluster.py, nio_embedded_cluster_def2-svp_N6.json)."""
-    res = lf.d_d_excitations("NiO", method="casscf-d", basis="fast", threads=4)
+    res = lf.d_d_excitations("NiO", method="casscf-d", basis="fast", relativity="none", spin_orbit=False, threads=4)
     assert [g["degeneracy"] for g in res.groups] == [1, 3, 3, 3]
     assert res.groups[0]["irreps"] == ["Ag#0"]
     assert max(g["spread_eV"] for g in res.groups) < 1e-4
@@ -138,9 +142,39 @@ def test_nio_cluster_nevpt2_d_symmetry_defined_states():
     """SC-NEVPT2(8,5)/def2-SVP on D2h-pure components: every T group is {B1g, B2g, B3g} with
     identical corrections, E(3T2) 1.1070 eV.  (Davidson mixtures of the same degenerate
     components gave 1.29 eV: state-specific NEVPT2 is not rotation invariant inside a manifold.)"""
-    res = lf.d_d_excitations("NiO", method="nevpt2-d", basis="fast", nevpt2_roots="all", threads=8)
+    res = lf.d_d_excitations("NiO", method="nevpt2-d", basis="fast", nevpt2_roots="all", relativity="none",
+                              spin_orbit=False, threads=8)
     for g in res.groups[1:]:
         assert sorted(x.split("#")[0] for x in g["irreps"]) == ["B1g", "B2g", "B3g"]
         assert g["spread_eV"] < 1e-4
     assert res.ligand_field["E_3T2_eV"] == pytest.approx(1.1070, abs=2e-3)
     assert res.provenance["active_selection"]["nevpt2_ambiguous_groups"] == []
+
+
+@needs_pyscf
+def test_nio_cluster_spin_orbit_fast_regression():
+    """casscf-d + X2C + SOMF on the fast basis: the 3A2g ground state stays a Gamma5 triplet
+    (double group), all spins of d8 enter (10 triplets x 3 + 15 singlets = 45 components)."""
+    res = lf.d_d_excitations("NiO", method="casscf-d", basis="fast", relativity="x2c", spin_orbit=True, threads=4)
+    so = res.spin_orbit
+    assert so["casscf"]["n_components"] == 45 and so["casscf"]["hso_hermiticity_error_Ha"] < 1e-12
+    assert [lv["degeneracy"] for lv in so["casscf"]["levels"][:5]] == [3, 2, 3, 3, 1]
+    assert so["casscf"]["levels"][1]["energy_eV"] == pytest.approx(0.854, abs=2e-3)
+    assert [g["degeneracy"] for g in res.groups] == [1, 3, 3, 3]
+    assert any("sfX2C" in a for a in res.approximations) and any("SOMF" in a for a in res.approximations)
+
+
+@needs_pyscf
+@pytest.mark.slow
+def test_free_ni2_fine_structure_matches_atomx_dirac_coulomb_ci():
+    """X2C + SOMF (SSO+SOO) on ANO-RCC, CASSCF diagonal: 3F3 and 3F2 within 10 meV of atomx's own
+    Dirac-Coulomb CI in the same 3d8 space (0.1729, 0.2916 eV; output/fp_xas/kappa_ci_ni3.json S0).
+    Measured 0.1689, 0.2850 (NIST 0.1687, 0.2814)."""
+    res = lf.free_ion("Ni", 2, 8, method="nevpt2-d", basis="ano-rcc[7s6p5d3f2g1h]", relativity="x2c",
+                      spin_orbit=True, threads=8)
+    lv = res.spin_orbit["casscf"]["levels"]
+    assert [x["degeneracy"] for x in lv] == [9, 7, 5, 5, 5, 3, 1, 9, 1]
+    assert lv[1]["energy_eV"] == pytest.approx(0.1729, abs=0.010)
+    assert lv[2]["energy_eV"] == pytest.approx(0.2916, abs=0.010)
+    corr = res.spin_orbit["correlated"]["levels"]
+    assert [x["degeneracy"] for x in corr] == [9, 7, 5, 5, 5, 3, 1, 9, 1]
