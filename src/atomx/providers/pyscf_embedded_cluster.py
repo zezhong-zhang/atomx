@@ -9,9 +9,11 @@ Model (each item is stamped into ``LigandFieldResult.approximations``):
 
 * quantum cluster: metal at the origin + 6 ligands at ``r0`` (all-electron basis);
 * total-ion potentials (TIPs): the cations next to the ligands are replaced by a
-  large-core ECP of charge ``q_metal`` without valence basis (``tip_element``/``tip_ecp``;
-  one s function of exponent 1e6 is carried because PySCF needs a basis, its occupation
-  is ~1e-7).  Mg2+ for Ni2+ is an approximation (same structure, similar ionic radius);
+  large-core ECP of charge ``q_metal`` with no basis functions (``tip_element``/``tip_ecp``).
+  A placeholder s function of exponent 1e6 was carried before 2026-12-23: its 18 virtual
+  orbitals at ~1.4e7 Ha made the per-state canonicalisation inside SC-NEVPT2 ill-conditioned
+  (repeat runs on identical CI and orbitals scattered by 4e-6 Ha).  Mg2+ for Ni2+ is an
+  approximation (same structure, similar ionic radius);
 * point charges: the rest of an Evjen cube of half edge ``evjen_half_edge * r0``
   (:func:`atomx.providers.pyscf_embedding.rocksalt_embedding`); the Madelung potential
   at the metal and ligand sites is checked against the bulk value on every run;
@@ -37,6 +39,7 @@ from __future__ import annotations
 import os
 import re
 import time
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from math import comb
 from typing import Any
@@ -52,7 +55,6 @@ BOHR_ANGSTROM = 0.529177210903
 MADELUNG_ROCKSALT = 1.747564594633
 MADELUNG_TOLERANCE_MEV = 5.0
 _TIP_LABEL = "@1"   # pyscf labels must be Symbol@<int>
-_TIGHT_S = [[0, [1.0e6, 1.0]]]
 
 ACTIVE_SPACES = {
     "d": "metal 3d (CAS(n_d,5)); not reliable for 10Dq in a cluster (NiO: +0.3-0.4 eV)",
@@ -301,6 +303,11 @@ def _manifold_irrep_counts(d_orbsym, n_d: int, two_s: int | None = None) -> dict
 
 
 SPIN_PENALTY_HA = 1.0   # fix_spin_ shift for lower-spin roots; S^2 of every root is checked
+# NEVPT2 is not variational: an orbital or CI error delta enters it to first order (|E_PT| delta),
+# while the CASSCF energy sees delta^2.  PySCF's defaults (orbital gradient sqrt(conv_tol) ~ 3e-5,
+# CI residual ~1e-5) left a run-to-run NEVPT2 scatter of 0.1-0.7 meV; these tolerances bound it.
+CONV_TOL_GRAD = 1e-6    # SA-CASSCF orbital gradient (None -> PySCF default sqrt(conv_tol))
+CI_CONV_TOL = 1e-12     # CASCI eigenvectors fed to NEVPT2 / spin-orbit (None -> PySCF default)
 
 
 def _spin_solver(fs, two_s: int, two_smax: int):
@@ -350,11 +357,13 @@ def _oh_constrain(mc, mol, ao_ops) -> None:
     state = {}
 
     def projector(mo):
-        us = [mo.T @ m @ mo for m in sr]
+        u = np.stack([mo.T @ m @ mo for m in sr])          # (g, nmo, nmo)
+        ua = u.transpose(1, 0, 2).reshape(mo.shape[1], -1)   # (nmo, g*nmo): single gemm below
 
         def pv(v):
             k = mc.unpack_uniq_var(v)
-            return mc.pack_uniq_var(sum(u @ k @ u.T for u in us) / len(us))
+            uk = np.einsum("gij,jk->gik", u, k)            # batched small gemm, 0.2 s
+            return mc.pack_uniq_var(uk.transpose(1, 0, 2).reshape(mo.shape[1], -1) @ ua.T / len(sr))
         return pv
 
     gen0, upd0 = mc.gen_g_hop, mc.update_rotate_matrix
@@ -425,6 +434,8 @@ def multiplets(mf, mol, mf_ref, *, metal: str, n_d: int, active_space: str = "d+
     mc = mcscf.CASSCF(mf, ncas, nelec_of[two_smax])
     mcscf.state_average_mix_(mc, solvers, weights)
     mc.conv_tol = conv_tol
+    if CONV_TOL_GRAD is not None:
+        mc.conv_tol_grad = CONV_TOL_GRAD
     mc.max_cycle_macro = 200
     mo0 = mc.sort_mo(act, base=0)
     oh_info = None
@@ -451,8 +462,13 @@ def multiplets(mf, mol, mf_ref, *, metal: str, n_d: int, active_space: str = "d+
             ci.fcisolver.wfnsym = names[ir]
             ci.fcisolver = _spin_solver(ci.fcisolver, ts, two_smax)
             ci.fcisolver.nroots = n
+            if CI_CONV_TOL is not None:
+                ci.fcisolver.conv_tol = CI_CONV_TOL
+                ci.fcisolver.max_cycle = 400
             ci.verbose = 0
             ci.kernel(mo)
+            if CI_CONV_TOL is not None and not np.all(ci.fcisolver.converged):
+                raise ProviderContractError(f"CASCI {names[ir]} (2S={ts}) did not converge to {CI_CONV_TOL}")
             vecs = [ci.ci] if n == 1 else list(ci.ci)
             for k, (e, v) in enumerate(zip(np.atleast_1d(ci.e_tot), vecs, strict=True)):
                 v = np.asarray(v).reshape(shape)
@@ -564,15 +580,33 @@ def _provenance(t0: float, threads: int) -> dict:
     import pyscf
 
     return {"backend": "pyscf", "pyscf_version": pyscf.__version__, "threads": threads,
-            "wall_s": round(time.time() - t0, 1)}
+            "wall_s": round(time.time() - t0, 1), "load_average_1min": round(os.getloadavg()[0], 1)}
 
 
-def _threads(threads: int | None) -> int:
+@contextmanager
+def _thread_budget(threads: int | None):
+    """One thread budget for every pool the calculation touches: PySCF's OpenMP kernels and
+    the OpenBLAS/OpenMP pools of NumPy and SciPy.  Two measured failure modes when pools are
+    left unbounded or differently sized (2026-12-23, this machine, 32 cores):
+
+    * oversubscription: a 400x400 eigh in the FCI pspace ran 300x slower at load avg ~30;
+    * a data race in scipy's threaded expm inside the CASSCF rotation step (pade_UV_calc ->
+      parallel dgetrs/dtrsm in scipy's OpenBLAS) segfaults when it overlaps PySCF's OpenMP
+      kernels (reproduced under gdb; single-thread BLAS + the OpenMP budget is stable.
+
+    So BLAS is pinned to 1 thread (it is never the bottleneck: measured 400x400 eigh 12 ms
+    at 1 thread vs 21 ms at 10 under load) and only PySCF gets the omp budget."""
     from pyscf import lib
+    from threadpoolctl import threadpool_limits
 
     n = int(threads or os.environ.get("OMP_NUM_THREADS", 0) or lib.num_threads())
+    old = lib.num_threads()
     lib.num_threads(n)
-    return n
+    try:
+        with threadpool_limits(limits=1):
+            yield n
+    finally:
+        lib.num_threads(old)
 
 
 RELATIVITY = ("none", "x2c")
@@ -654,9 +688,10 @@ def build_cluster_mol(spec: OctahedralEmbedding, basis_metal: str, basis_ligand:
                       verbose: int = 0, ghost_tips: bool = False):
     """PySCF Mole of the [ML6] cluster with TIPs, plus the point charges (Angstrom).
 
-    ``ghost_tips``: the TIP centres keep their basis functions but carry no charge and no ECP
-    (same AO basis and order); used to build the scalar-relativistic Hamiltonian of the
-    all-electron atoms."""
+    TIP centres carry an ECP and its effective charge only, no basis functions (PySCF's MINAO
+    guess cannot handle them: use ``init_guess="atom"``).  ``ghost_tips``: the TIP centres
+    carry neither charge nor ECP (same AO basis); used to build the scalar-relativistic
+    Hamiltonian of the all-electron atoms."""
     _require_pyscf()
     from pyscf import gto
 
@@ -669,7 +704,7 @@ def build_cluster_mol(spec: OctahedralEmbedding, basis_metal: str, basis_ligand:
     charge = int(round(z_m + 6 * z_l + 18 * spec.q_metal - n_elec))
     na, nb = spec.spin_electrons
     mol = gto.M(atom=atoms, basis={spec.metal: resolve_basis(basis_metal, spec.metal),
-                                   spec.ligand: resolve_basis(basis_ligand, spec.ligand), tip: _TIGHT_S},
+                                   spec.ligand: resolve_basis(basis_ligand, spec.ligand)},
                 ecp={} if ghost_tips else {tip: spec.tip_ecp}, charge=charge - (18 * spec.q_metal if ghost_tips else 0),
                 spin=na - nb, verbose=verbose, max_memory=max_memory_mb)
     if ghost_tips:
@@ -795,41 +830,42 @@ def embedded_cluster_multiplets(spec: OctahedralEmbedding, *, correlation: str =
     from pyscf import qmmm
 
     t0 = time.time()
-    nthr = _threads(threads)
-    mad = spec.madelung_check()
-    if mad["max_error_meV"] > MADELUNG_TOLERANCE_MEV:
-        raise ProviderContractError(f"Madelung check failed ({mad['max_error_meV']:.2f} meV); enlarge evjen_half_edge")
-    mol0, xyz, q = build_cluster_mol(spec, basis_metal, basis_ligand, max_memory_mb=max_memory_mb, verbose=verbose)
-    _check_pc_oh(xyz, q)
-    mol = _d2h_copy(mol0)
-    ao_ops = oh_ao_representation(mol)
-    hcore = None
-    if relativity == "x2c":
-        ghost, _, _ = build_cluster_mol(spec, basis_metal, basis_ligand, max_memory_mb=max_memory_mb, ghost_tips=True)
-        hcore = x2c_hcore(mol0, ghost)
-    mf = qmmm.mm_charge(_scf(mol, relativity, hcore), xyz, q)
-    mf.conv_tol = 1e-10
-    mf.max_cycle = 200
-    mf.kernel()
-    if not mf.converged:
-        mf = mf.newton().run()
-    if not mf.converged:
-        raise ProviderContractError("embedded ROHF did not converge")
-    mf_ref = _ref_scf(mf, mol0, lambda m: qmmm.mm_charge(_scf(m.mol, relativity, hcore), xyz, q))
-    raw = multiplets(mf, mol, mf_ref, metal=spec.metal, n_d=spec.n_d, active_space=active_space,
-                     correlation=correlation, nevpt2_roots=nevpt2_roots, ao_ops=ao_ops, spin_orbit=spin_orbit,
-                     so_one_center=so_one_center)
-    approximations = ("embedded-cluster-ML6", "D2h-symmetry-defined-states", "Oh-constrained-SA-CASSCF", f"TIP-{spec.tip_element}-{spec.tip_ecp}",
-                      f"evjen-point-charges-N{spec.evjen_half_edge}", f"SA-CASSCF-{active_space}"
-                      ) + _rel_approximations(relativity, spin_orbit, so_one_center)
-    if relativity == "x2c" and not all(b.lower().startswith("ano-rcc") for b in (basis_metal, basis_ligand)):
-        approximations += ("X2C with a non-relativistically contracted basis",)
-    if correlation == "nevpt2":
-        approximations += ("SC-NEVPT2" + ("-representative-root-per-group" if nevpt2_roots == "representative" else ""),)
-    system = {k: v for k, v in asdict(spec).items()}
-    return _package(raw, system, correlation, active_space, {spec.metal: basis_metal, spec.ligand: basis_ligand},
-                    mad, approximations, dict(_provenance(t0, nthr), nao=mol.nao, rohf_energy_Ha=float(mf.e_tot),
-                                              relativity=relativity))
+    with _thread_budget(threads) as nthr:
+        mad = spec.madelung_check()
+        if mad["max_error_meV"] > MADELUNG_TOLERANCE_MEV:
+            raise ProviderContractError(f"Madelung check failed ({mad['max_error_meV']:.2f} meV); enlarge evjen_half_edge")
+        mol0, xyz, q = build_cluster_mol(spec, basis_metal, basis_ligand, max_memory_mb=max_memory_mb, verbose=verbose)
+        _check_pc_oh(xyz, q)
+        mol = _d2h_copy(mol0)
+        ao_ops = oh_ao_representation(mol)
+        hcore = None
+        if relativity == "x2c":
+            ghost, _, _ = build_cluster_mol(spec, basis_metal, basis_ligand, max_memory_mb=max_memory_mb, ghost_tips=True)
+            hcore = x2c_hcore(mol0, ghost)
+        mf = qmmm.mm_charge(_scf(mol, relativity, hcore), xyz, q)
+        mf.conv_tol = 1e-10
+        mf.max_cycle = 200
+        mf.init_guess = "atom"     # MINAO has no entry for basis-free ECP centres
+        mf.kernel()
+        if not mf.converged:
+            mf = mf.newton().run()
+        if not mf.converged:
+            raise ProviderContractError("embedded ROHF did not converge")
+        mf_ref = _ref_scf(mf, mol0, lambda m: qmmm.mm_charge(_scf(m.mol, relativity, hcore), xyz, q))
+        raw = multiplets(mf, mol, mf_ref, metal=spec.metal, n_d=spec.n_d, active_space=active_space,
+                         correlation=correlation, nevpt2_roots=nevpt2_roots, ao_ops=ao_ops, spin_orbit=spin_orbit,
+                         so_one_center=so_one_center)
+        approximations = ("embedded-cluster-ML6", "D2h-symmetry-defined-states", "Oh-constrained-SA-CASSCF", f"TIP-{spec.tip_element}-{spec.tip_ecp}",
+                          f"evjen-point-charges-N{spec.evjen_half_edge}", f"SA-CASSCF-{active_space}"
+                          ) + _rel_approximations(relativity, spin_orbit, so_one_center)
+        if relativity == "x2c" and not all(b.lower().startswith("ano-rcc") for b in (basis_metal, basis_ligand)):
+            approximations += ("X2C with a non-relativistically contracted basis",)
+        if correlation == "nevpt2":
+            approximations += ("SC-NEVPT2" + ("-representative-root-per-group" if nevpt2_roots == "representative" else ""),)
+        system = {k: v for k, v in asdict(spec).items()}
+        return _package(raw, system, correlation, active_space, {spec.metal: basis_metal, spec.ligand: basis_ligand},
+                        mad, approximations, dict(_provenance(t0, nthr), nao=mol.nao, rohf_energy_Ha=float(mf.e_tot),
+                                                  relativity=relativity))
 
 
 def free_ion_multiplets(metal: str, q: int, n_d: int, *, correlation: str = "nevpt2", active_space: str = "d",
@@ -843,21 +879,21 @@ def free_ion_multiplets(metal: str, q: int, n_d: int, *, correlation: str = "nev
     if active_space == "d+d'+L":
         raise ProviderContractError("a free ion has no ligand orbitals; use 'd' or \"d+d'\"")
     t0 = time.time()
-    nthr = _threads(threads)
-    na = min(n_d, 5)
-    mol0 = gto.M(atom=[[metal, (0.0, 0.0, 0.0)]], basis={metal: resolve_basis(basis, metal)}, charge=q,
-                 spin=2 * na - n_d, verbose=verbose, max_memory=max_memory_mb)
-    if mol0.nelectron != gto.charge(metal) - q:
-        raise ProviderContractError("inconsistent free-ion charge")
-    mol = _d2h_copy(mol0)
-    hcore = x2c_hcore(mol0) if relativity == "x2c" else None
-    mf = _scf(mol, relativity, hcore).run()
-    if not mf.converged:
-        raise ProviderContractError("free-ion ROHF did not converge")
-    mf_ref = _ref_scf(mf, mol0, lambda m: _scf(m.mol, relativity, hcore))
-    raw = multiplets(mf, mol, mf_ref, metal=metal, n_d=n_d, active_space=active_space, correlation=correlation,
-                     nevpt2_roots=nevpt2_roots, cubic=False, spin_orbit=spin_orbit, so_one_center=False)
-    return _package(raw, {"metal": metal, "q_metal": q, "n_d": n_d, "label": f"free {metal}{q}+"}, correlation,
-                    active_space, {metal: basis}, {},
-                    ("free-ion", f"SA-CASSCF-{active_space}") + _rel_approximations(relativity, spin_orbit, False),
-                    dict(_provenance(t0, nthr), nao=mol.nao, relativity=relativity))
+    with _thread_budget(threads) as nthr:
+        na = min(n_d, 5)
+        mol0 = gto.M(atom=[[metal, (0.0, 0.0, 0.0)]], basis={metal: resolve_basis(basis, metal)}, charge=q,
+                     spin=2 * na - n_d, verbose=verbose, max_memory=max_memory_mb)
+        if mol0.nelectron != gto.charge(metal) - q:
+            raise ProviderContractError("inconsistent free-ion charge")
+        mol = _d2h_copy(mol0)
+        hcore = x2c_hcore(mol0) if relativity == "x2c" else None
+        mf = _scf(mol, relativity, hcore).run()
+        if not mf.converged:
+            raise ProviderContractError("free-ion ROHF did not converge")
+        mf_ref = _ref_scf(mf, mol0, lambda m: _scf(m.mol, relativity, hcore))
+        raw = multiplets(mf, mol, mf_ref, metal=metal, n_d=n_d, active_space=active_space, correlation=correlation,
+                         nevpt2_roots=nevpt2_roots, cubic=False, spin_orbit=spin_orbit, so_one_center=False)
+        return _package(raw, {"metal": metal, "q_metal": q, "n_d": n_d, "label": f"free {metal}{q}+"}, correlation,
+                        active_space, {metal: basis}, {},
+                        ("free-ion", f"SA-CASSCF-{active_space}") + _rel_approximations(relativity, spin_orbit, False),
+                        dict(_provenance(t0, nthr), nao=mol.nao, relativity=relativity))

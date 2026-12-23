@@ -110,6 +110,7 @@ def test_active_space_is_complete_oh_shells():
     mol = eng._d2h_copy(mol0)
     mf = qmmm.mm_charge(scf.ROHF(mol), xyz, q)
     mf.conv_tol, mf.verbose = 1e-10, 0
+    mf.init_guess = "atom"     # MINAO has no entry for basis-free ECP centres (TIPs)
     mf.kernel()
     R = eng.oh_ao_representation(mol)
     act, nel, _ = eng._select_active(mf, mol, "Ni", 8, "d+d'+L", cubic=True)

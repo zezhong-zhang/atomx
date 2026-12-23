@@ -3,8 +3,24 @@
 Changes are grouped by the version that introduced them. The package version
 is `atomx.__version__` (`src/atomx/__init__.py`); see `CHANGELOG.md` for the
 per-version summary.
-
 ## Unreleased
+
+### Determinism and thread budget in the embedded-cluster engine (2026-12-23)
+
+The tight-s placeholder on TIP centres (exponent 1e6) was removed: its 18 virtual orbitals at
+~1.4e7 Ha made the per-state canonicalisation inside SC-NEVPT2 ill-conditioned (repeat runs on
+identical input scattered by 4e-6 Ha).  TIPs now carry no basis functions; the embedded ROHF uses
+`init_guess="atom"` (MINAO has no entry for basis-free ECP centres).  ROHF energies move <0.6 mHa.
+
+Calculations now pin BLAS to 1 thread for their whole run (threadpoolctl; new dependency
+`threadpoolctl>=3.0`); the OpenMP budget is still set by `threads`.  This fixes two measured
+failures: a 300x slowdown of the FCI pspace eigh under load, and a segfault in scipy's threaded
+expm racing PySCF's OpenMP kernels inside the CASSCF rotation step.
+
+SA-CASSCF orbital gradient is tightened to 1e-6 (PySCF default sqrt(conv_tol) ~ 3.2e-5) and the
+CASCI residual to 1e-12 (default 1e-10).  NEVPT2 is not variational and sees these errors to
+first order: the default tolerances left a run-to-run 10Dq scatter of 0.3-0.5 meV; tightened,
+repeat runs agree to <1e-10 eV at +6% cost.
 
 ### Relativity and spin-orbit in the embedded-cluster methods (2026-12-23)
 

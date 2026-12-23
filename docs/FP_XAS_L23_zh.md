@@ -838,4 +838,18 @@ TDDFT+U 给出 NiO 在强场下 U 降低（Tancogne-Dejean, Sentef, Rubio, PRL 1
 5. ~~修复 `core_spectra.pd_coulomb`~~：已由 `f58a2457` 修复，与本模块的交叉检验见第 3 节第 2 点和锚点 A1b。
 6. ~~NiO 10Dq：HSE 框架加一致的非球形双计数~~：已完成，阴性（0.53–0.57 eV，见第 3 节"HSE 一致的非球形双计数"）。剩余的 0.2–0.6 eV 缺口指向 PBE/HSE 框架之外的来源：非局域（Ni–O–Ni、两中心）作用，或在 Wannier 函数上直接计算的屏蔽 F⁰ 自相互作用修正（代替原子径向近似）。通道分解（第 3 节）把缺口定位到 aDC 后 d 能级的离子晶体场（约 0，Haverkort 为 0.56 eV），空态和电荷转移通道都已排除。d 轨道定义的比较给出 0.58–0.87 eV（跨度约 0.3 eV），最有利的有效定义仍差至少 0.23 eV。
 7. ~~NiO 10Dq 剩余缺口：两中心非局域作用~~：已完成，阴性（每键 +0.009 eV，6 键外推 +0.055 eV）。仍未解释的缺口约 0.25 eV，集中在扣除 aDC 后的离子晶体场（p–d 框架 0.22–0.35，Haverkort 0.56）。
+- **性能与确定性（2026-12-23 剖析与修复；`providers/pyscf_embedded_cluster.py`）**：
+  - 剖析默认计算（nevpt2，CAS(12,12)，X2C+SO，ANO-RCC，10 线程）：SA-CASSCF 约 1300 s（其中 Oh 投影约 470 s），
+    13 个 NEVPT2 态约 1600 s，SO 约 80 s。未修线程前 4305 s（负载 25–35），修复后约 3100 s（负载 5–10）；
+    Oh 投影的纯 Python 求和热点已改为单次 gemm（reshape 后一次 298×(48·298) @ (48·298)×298 乘法，实测每次投影约 8 ms；同一 fast 基组回归测试从 235 s 降到 41 s）。
+  - 线程超订与 BLAS 竞态：NumPy/SciPy 自带的 OpenBLAS 池不受 `lib.num_threads` 控制；高负载下 400×400 的 eigh 慢 300 倍。
+    更严重的是 scipy 的并行 expm（CASSCF 轨道旋转步内）与 PySCF 的 OpenMP 内核并发时在 OpenBLAS 里段错误
+    （dtrsm_iunncopy_SKYLAKEX，gdb 复现）。修复：计算全程 BLAS 钉 1 线程（实测 400×400 eigh 单线程 12 ms，
+    不是瓶颈），OpenMP 预算仍由 `threads` 控制；`pyproject.toml` 增加 `threadpoolctl>=3.0`。
+  - TIP 占位基组导致 SC-NEVPT2 运行间散布：每个 TIP 带的紧致 s 函数（指数 1e6）产生 18 个约 1.4×10⁷ Ha 的虚轨道，
+    使 PySCF 在 NEVPT2 内按态正则化时对简并轨道任意旋转（fock 对角元差 ~1e-3 Ha，大于 1e-6 的 mergesort 阈值），
+    同一输入两次运行差 4×10⁻⁶ Ha（0.1 meV 级）；散布集中在 Sijr/Sir 子空间。已移除该占位函数（TIP 不带基函数，
+    ROHF 用 `init_guess="atom"`；能量移动 < 0.6 mHa），修复后重复运行差 < 10⁻¹³ Ha，组内展宽 < 0.3 μeV。
+  - NEVPT2 非变分：轨道或 CI 残差 δ 一阶进入（|E_PT|·δ）。CASSCF 轨道梯度收紧到 1e-6、CASCI 残差到 1e-12
+    （默认 3.2e-5 / 1e-10）。对照实验（小基组 fast，各两次）：默认容差运行间 NEVPT2 差 1.2e-4 eV，收紧后 < 2.5e-11 eV；两组均值本身只差 1e-6 eV，且收紧仅多 6% 时间（948 s vs 895 s），故保留收紧值。
 8. 嵌入 NiO₆ 的 CASSCF/NEVPT2：~~E(3T₂) = 1.16 eV，通过~~，已撤回，见"修正：简并态上的 SC-NEVPT2 定义"。现在的状态：Oh 约束的 SA-CASSCF 已实现；默认计算（`nevpt2`，CAS(12,12)，X2C + SOMF，ANO-RCC）给出自旋无关 10Dq 1.204 eV，³T₂g 的精细结构分布在 1.166–1.256 eV；活性空间的不确定度约 0.1 eV，基组约 0.03 eV（见"相对论与自旋轨道耦合"）。下一步：性能（剖析、密度拟合），以及 QD-NEVPT2。待办：O QZVPP 和离子势的检验；用 AILFT 提取 10Dq、B、C 接回多重态和浴模型。
