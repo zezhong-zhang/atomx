@@ -13,6 +13,22 @@ is a genuine ab-initio Dirac-Coulomb wavefunction on the actual
 SCF grid — identical to what the user's multi-electron SCF would
 produce if all electron-electron interactions were turned off.
 
+Basis size (ns): the default 120 is set by near-origin convergence,
+not by energy accuracy.  At ns = 60 the energies are converged to
+~1e-6 Ha, but the *inner-region amplitude* of states with
+|κ| ≥ 2 (and κ > 0 in general) is erratic — 0.2× to 1400× the exact
+Dirac value at r ~ (Zα)²n²/Z (the Dirac "pseudo-node" region that
+weights short-range QED operators).  The mechanism: for a point
+nucleus the irregular r^{−γ} Frobenius component is
+square-integrable (γ < 3/2), so the Galerkin eigensolver cannot
+exclude it, and a basis that cannot resolve the pseudo-node region
+settles on an irregular-contaminated compromise.  ns = 120 gives a
+uniform ~1% agreement with the exact Frobenius series at all radii
+for every κ, with energies to ~1e-12 Ha (verified against
+``tests/frobenius_hydrogenic.py``, ODE residual <1e-4).  Energies
+alone are *not* a sufficient acceptance gate for near-origin QED
+matrix elements.
+
 The helpers below memoise their results per (Z, n, κ, basis
 fingerprint) so repeated calls within a session are cheap.
 """
@@ -35,7 +51,7 @@ def hydrogenic_dirac_wavefunction(
     kappa: int,
     Z: int,
     *,
-    ns: int = 60,
+    ns: int = 120,
     ks: int = 9,
     r_min: float | None = None,
     r_max: float | None = None,
@@ -57,7 +73,12 @@ def hydrogenic_dirac_wavefunction(
     Z : int
         Nuclear charge.
     ns, ks : int
-        Basis size and B-spline order.
+        Basis size and B-spline order.  Default ns=120: at ns=60 the
+        energy is converged but the near-origin amplitude of |κ| ≥ 2
+        states is erratic (0.2×–1400× exact at the Dirac pseudo-node
+        r ~ (Zα)²n²/Z), which corrupts short-range QED matrix
+        elements; ns=120 is uniformly ~1% vs the exact Frobenius
+        series at all radii (see module docstring).
     r_min, r_max : float, optional
         Grid bounds in Bohr.  Default: scaled by Z.
     tol : float
@@ -101,7 +122,7 @@ def hydrogenic_r_exp_integral_dirac(
     kappa: int,
     Z: int,
     *,
-    ns: int = 60,
+    ns: int = 120,
     ks: int = 9,
 ) -> float:
     """``∫ [P(r)² + Q(r)²] · r · exp(−r·c) dr``  for hydrogenic (n, κ, Z).
@@ -109,7 +130,9 @@ def hydrogenic_r_exp_integral_dirac(
     This is the Dirac ab-initio version of
     :func:`atomx.corrections.qedmod.shabaev._hydrogenic_r_exp_integral`
     (which uses a non-relativistic analytic formula).  The difference
-    matters at the O((Zα)²) level for heavy elements.
+    matters at the O((Zα)²) level for heavy elements.  The r·exp(−rc)
+    kernel weights the inner region, so the ns=120 near-origin
+    default (see :func:`hydrogenic_dirac_wavefunction`) applies.
     """
     from atomx.constants import C
     from atomx.numerics.bspline.evaluate import eval_orbital_on_grid

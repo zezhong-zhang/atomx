@@ -29,6 +29,27 @@ Known gap (not a regression): the B-spline hydrogenic solver
 suppression of κ > 0 large components (Dirac p1/2-type pseudo-node); spline-based
 short-range QED matrix elements for κ > 0 states (e.g. L-edge 2p1/2) are unreliable at the
 sub-meV level until the solver is fixed.  Exact orbitals: `tests/frobenius_hydrogenic.py`.
+**Resolved the same day — see the next entry (hydrogenic default ns 60→120); the anchors
+now run on spline orbitals and this note is kept only as history.**
+
+### Hydrogenic reference default basis ns 60→120: near-origin convergence for high-|κ| (2026-12-24)
+
+Behaviour change (accuracy, cost ~2-4x on a memoised reference path).  The default `ns` of
+`methods.hydrogenic_reference.hydrogenic_dirac_wavefunction` (and
+`hydrogenic_r_exp_integral_dirac`) is now 120.  At ns = 60 the *energy* was converged
+(~1e-6 Ha) but the *inner-region amplitude* of |κ| ≥ 2 states was erratic — 0.2× to
+1400× the exact Dirac value at the pseudo-node r ~ (Zα)²n²/Z (e.g. 3d3/2 Z = 10 at
+r = 3e-4 Bohr), corrupting short-range QED matrix elements (the magnetic form factor
+Φ_g weights exactly this region).  Mechanism: for a point nucleus the irregular
+r^{−γ} Frobenius component is square-integrable (γ < 3/2), so the Galerkin eigensolver
+cannot exclude it, and a basis that cannot resolve the pseudo-node region settles on an
+irregular-contaminated compromise.  The error is cliff-edge in ns (61× at ns = 50 → 9 %
+at ns = 60 for 5p1/2 Z = 10), so per-κ defaults are not trustworthy — ns = 120 is uniformly
+~1 % vs the exact Frobenius series at all radii, with energies to ~1e-12 Ha.  Energy
+convergence alone is not an acceptance gate for near-origin matrix elements.
+Anchors/regression: `TestSplineOrbitalNearOriginConvergence` and `TestSplineVsFrobenius`
+in `tests/test_qed_magnetic_form_factor.py` (spline/Frobenius agreement ≤5e-7 relative
+on every FG shift piece).
 
 ### One-electron spin-orbit picture change (X2C fold), default on (2026-12-24)
 
