@@ -32,7 +32,10 @@ A_HIGH_FREQ_COEFFS: tuple[float, float, float, float] = (
 )
 #: Scale ``x0`` in the expansion variable x = (Z − x0) α.
 A_HIGH_FREQ_Z_REF: int = 80
-#: Short-range cutoff ``A(Z,r) = A_scale · r / (r + A_CUTOFF_COEFF · Z² α²)``.
+#: Short-range cutoff scale of  A(Z,r) = A_scale · r / (r + A_CUTOFF_COEFF · Z² α³).
+#: (The paper writes  mr/(mr + 0.07 Z² α²)  with r in Compton units; in
+#: Bohr units the denominator constant is 0.07 Z² α³ — same form as the
+#: FGRP reference implementation's rA.)
 A_CUTOFF_COEFF: float = 0.07
 
 # -- simplified Wichmann–Kroll (eq. 12) ----------------------------------

@@ -5,6 +5,31 @@ is `atomx.__version__` (`src/atomx/__init__.py`); see `CHANGELOG.md` for the
 per-version summary.
 ## Unreleased
 
+### FG magnetic form factor Φ_g + high-frequency cutoff fix (2026-12-24)
+
+Behaviour change (accuracy).  The `flambaum_ginges` self-energy backend now includes the
+magnetic form factor Φ_g (FG PRA 72, 052115 eq. (7)) alongside the electric pieces:
+`V_mag = i(γ·r̂)Ṽ_mag` with `Ṽ_mag = −(α²/4π) dW/dr`, `W = (Z/r)(K(2cr)−1)`,
+`K` spline-tabulated, and the per-orbital shift `δE_g = 2∫PQ·Ṽ_mag dr` (RCI-Q convention;
+atomx real-spinor phase).  The electric-only values are still available via
+`V_flambaum_ginges_electric`.  Bug fix in the same backend: the `A(Z,r)` short-range cutoff
+was `0.07·Z²α²`, the paper's `mr/(mr+0.07Z²α²)` (r in Compton units) converts to
+`0.07·Z²α³` in Bohr units (same form as the FGRP `rA`) — at Z = 30 the s-state SE was
+underpredicted by ~2.4x before the fix.
+
+Anchors (`tests/test_qed_magnetic_form_factor.py`, evaluated on exact Frobenius-series
+Dirac-Coulomb orbitals after an orbital gap was found, below): low-Z 1s magnetic fraction
+F_g = +0.98 in units of (α/2π)(Zα)⁴mc²/n³ (Foldy term, Eides-Grotch-Shelyuto eq. (42));
+FG Table I (Mohr−g−f−l)/(Mohr−g) reproduced to ≤0.5 % absolute for 5s/5p at Z = 10/20/30;
+hydrogenic 2p1/2 SE negative at Z = 10–28 (the FG2005 parameterization loses the sign again
+at Z = 36 — documented xfail; use the `mohr` backend for 1s/2s/2p as before).
+
+Known gap (not a regression): the B-spline hydrogenic solver
+(`methods.hydrogenic_reference.hydrogenic_dirac_wavefunction`) misses the near-origin
+suppression of κ > 0 large components (Dirac p1/2-type pseudo-node); spline-based
+short-range QED matrix elements for κ > 0 states (e.g. L-edge 2p1/2) are unreliable at the
+sub-meV level until the solver is fixed.  Exact orbitals: `tests/frobenius_hydrogenic.py`.
+
 ### One-electron spin-orbit picture change (X2C fold), default on (2026-12-24)
 
 Behaviour change (small).  With `relativity="x2c"` and `spin_orbit=True`, the one-electron

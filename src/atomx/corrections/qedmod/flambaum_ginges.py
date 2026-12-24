@@ -17,21 +17,59 @@ The full FG radiative potential (eq. 11) is
 
     Φ_rad(r) = Φ_U(r) + Φ_g(r) + Φ_f(r) + Φ_l(r) + (2/3) Φ_WC^simple(r)
 
-This backend evaluates the **electric** pieces of the self-energy:
+This backend evaluates the self-energy pieces
 
-    V_SE_FG(r) = Φ_f(r) + Φ_l(r)
+    V_SE_FG(r) = Φ_g(r) + Φ_f(r) + Φ_l(r)
 
-The Uehling piece Φ_U already lives in
+with the **magnetic form factor Φ_g** included (FG eq. 7).  The Uehling
+piece Φ_U already lives in
 :func:`atomx.corrections.qed.uehling_potential`.  The simplified
 Wichmann–Kroll piece Φ_WC is a higher-order vacuum-polarization
 correction and is exposed separately via
 :func:`atomx.corrections.qedmod.flambaum_ginges.V_wichmann_kroll` so
 that it can be added on the VP side rather than the SE side.
 
-The **magnetic form factor** Φ_g (eq. 7) involves a non-local ``γ·∇``
-operator; it contributes at the ~10 % level for high-n states but up to
-~70 % for 1s at Z ≈ 10.  Its implementation is deferred — see the
-comments at the bottom of this file for the derivation sketch.
+Magnetic form factor (Φ_g, FG eq. 7)
+------------------------------------
+In the standard Dirac representation the operator is a multiplicative
+(off-diagonal) potential once the small component carries the
+conventional phase ``i`` (bispinor ``(P Ω_κ ; i Q Ω_{-κ})/r``):
+
+    Φ_g(r) = i (γ·r̂) Ṽ_mag(r)
+
+    Ṽ_mag(r) = −(α²/4π) dW/dr,
+    W(r)      = (Z/r) (K(r) − 1),
+    K(r)      = ∫₁^∞ dt e^{−2 c t r} / (t² √(t²−1))        (c = 1/α)
+
+and the diagonal first-order shift of a bound orbital is
+
+    δE_g = 2 ∫₀^∞ P(r) Q(r) Ṽ_mag(r) dr                  (RCI-Q convention)
+
+with the factor 2 from the two symmetric P–Q cross blocks.  atomx stores
+real radial functions; the phase lives in the spinor convention, so the
+same real arrays enter the integral.  The overall sign follows atomx's
+V = −Φ_paper convention (module docstring, "Sign convention"); it gives
+a positive (level-raising) 1s shift, matching the Foldy term
+ΔE_Foldy = (α/2π)(Zα)⁴mc²/n³ (Eides–Grotch–Shelyuto review,
+arXiv:hep-ph/0002158, eq. (42)).
+
+Unit note: in atomic units the prefactor is α²/4π (the anomalous-moment
+scale αℏ/4πmc with c = 1/α), **not** α/4π.  This was verified against
+the FGRP reference implementation
+(https://github.com/benroberts999/FGRP, ``H_Magnetic``), whose bracket
+integral is related to the form here by
+``∫₁^∞ dt [(1+x)e^{−x}−1]/(t²√(t²−1)) = −r² dW̃/dr`` with
+``W̃ = (K−1)/r`` and ``x = 2ctr`` (integration by parts, verified
+numerically to 1e-5 relative).
+
+Derivation note: FG's compact ``i γ·∇[Φ(∫−1)]`` must be read with the
+derivative acting only on the scalar bracket; read as a full differential
+operator its diagonal matrix element vanishes identically on real radial
+spinors (the two σ_r angular blocks cancel).  The reduction above follows
+the convention used by the QEDMOD-derived implementations (e.g. RCI-Q,
+Atoms **14**, 35 (2026)) and the FGRP code
+(https://github.com/benroberts999/FGRP), which agree on the
+``2∫PQ Ṽ`` form.
 
 Practical note: the :class:`~atomx.corrections.qedmod.shabaev.ShabaevLocalBackend`
 (``"shabaev_local"``) provides a **different** decomposition that does
@@ -75,6 +113,8 @@ FG for higher-n orbitals.
 """
 
 from __future__ import annotations
+
+from functools import lru_cache
 
 import numpy as np
 from scipy.integrate import quad
@@ -184,7 +224,10 @@ def V_high_freq(r, Z: int) -> np.ndarray:
     aZ = ALPHA * Z
     log_arg = 4.0 * np.log(1.0 / aZ + 0.5)   # constant in r
     A_scale = _A_scale_high(Z)
-    cutoff = A_CUTOFF_COEFF * Z * Z * ALPHA * ALPHA    # A(Z,r) short-range cutoff
+    # Short-range cutoff of A(Z,r): paper writes mr/(mr + 0.07 Z² α²) with
+    # mr = c r (r in Compton units); in Bohr units that is
+    # r / (r + 0.07 Z² α³).  Confirmed against FGRP (rA = 0.07 Z² α³).
+    cutoff = A_CUTOFF_COEFF * Z * Z * ALPHA ** 3
 
     flat_r = r_arr.reshape(-1)
     flat_V = out.reshape(-1)
@@ -210,6 +253,120 @@ def V_flambaum_ginges_electric(r, Z: int) -> np.ndarray:
 
 
 # ---------------------------------------------------------------------------
+# Magnetic form factor Φ_g  (FG eq. 7)
+# ---------------------------------------------------------------------------
+# K(r) = ∫_1^∞ dt e^{−2 c t r} / (t² √(t²−1)) ;  u = 1/t:
+#      = ∫_0^1 du u e^{−2cr/u} / √(1−u²)
+# Small-x: K = 1 − (π/2) x + (x²/2) ln(1/x) + O(x²),  x = 2 c r.
+# The x² ln x term is only needed below x ~ 1e-4; the table starts above it.
+
+_MAG_X_MIN = 1.0e-8
+_MAG_X_MAX = 80.0
+
+
+def _K_integrand_u(u, x):
+    """Integrand of K in u-form (u ∈ (0,1))."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return u * np.exp(-x / u) / np.sqrt((1.0 - u) * (1.0 + u))
+
+
+def _K_exact(x: float) -> float:
+    # Split [0,1]: the integrand is smooth; Gauss-friendly after the
+    # sqrt(1-u) endpoint factor.  quad handles it directly.
+    value, _err = quad(
+        _K_integrand_u, 0.0, 1.0, args=(float(x),),
+        epsabs=1e-16, epsrel=1e-13, limit=200,
+        points=[0.0, 1.0] if x < 0.1 else None,
+    )
+    return value
+
+
+@lru_cache(maxsize=1)
+def _K_kernel_spline():
+    """Cubic spline of K(x) on a log grid in x = 2 c r.
+
+    K falls from 1 at x=0 to ~0 at x=80; log-sampling 900 nodes gives
+    near machine precision, same pattern as the Uehling kernel table in
+    :mod:`atomx.corrections.qed`.
+    """
+    from scipy.interpolate import CubicSpline
+
+    log_x = np.linspace(np.log(_MAG_X_MIN), np.log(_MAG_X_MAX), 900)
+    xs = np.exp(log_x)
+    vals = np.array([_K_exact(x) for x in xs])
+    if not np.all(np.isfinite(vals)) or np.any(vals < 0.0):
+        raise RuntimeError("magnetic kernel table failed to build")
+    return CubicSpline(log_x, vals)
+
+
+def K_magnetic_kernel(x):
+    """K(x), x = 2 c r (scalar or ndarray).  Above x_max, K < 1e-35."""
+    x_arr = np.asarray(x, dtype=float)
+    scalar = x_arr.ndim == 0
+    xf = np.atleast_1d(x_arr).astype(float)
+    out = np.zeros_like(xf)
+    use = (xf > _MAG_X_MIN) & (xf <= _MAG_X_MAX)
+    small = xf <= _MAG_X_MIN
+    if np.any(use):
+        spline = _K_kernel_spline()
+        out[use] = spline(np.log(xf[use]))
+    if np.any(small):
+        # 1 − (π/2) x  (the x² ln x remainder is < 1e-16 here)
+        out[small] = 1.0 - 0.5 * np.pi * xf[small]
+    return float(out[0]) if scalar else out
+
+
+def _K_kernel_deriv(x):
+    """dK/dx via the spline's analytic derivative (same domain as K)."""
+    spline = _K_kernel_spline()
+    return spline(np.log(x), nu=1) / x
+
+
+def V_magnetic_form_factor(r, Z: int) -> np.ndarray:
+    """Radial function Ṽ_mag(r) of Φ_g = i(γ·r̂) Ṽ_mag, in Hartree.
+
+        Ṽ_mag(r) = (α²/4π) dW/dr,
+        W(r)     = (Z/r)(K(2cr) − 1)
+
+    K(0) = 1 makes W finite at the origin (W(0) = −π c Z), and K(∞) = 0
+    gives the anomalous-moment long-range tail W → −Z/r, Ṽ → −(α²/4π) Z/r²
+    (atomx sign convention V = −Φ_paper; the paper's unsigned Φ = +Z/r
+    gives the opposite tail sign).  dW/dr diverges only logarithmically at
+    r → 0 (∝ ln r), which is integrable against the vanishing P Q product
+    of any bound orbital.  The α²/4π prefactor (anomalous-moment scale) is
+    anchored against the FGRP reference implementation; see the module
+    docstring.
+    """
+    r_arr = np.asarray(r, dtype=float)
+    x = 2.0 * C * r_arr
+    K = K_magnetic_kernel(x)
+    Kp = np.where(
+        (x > _MAG_X_MIN) & (x <= _MAG_X_MAX),
+        _K_kernel_deriv(np.clip(x, _MAG_X_MIN + 1e-30, _MAG_X_MAX)),
+        np.where(x <= _MAG_X_MIN, -0.5 * np.pi, 0.0),
+    )
+    dW = Z * (2.0 * C * Kp / r_arr - (K - 1.0) / (r_arr * r_arr))
+    return -(ALPHA * ALPHA / (4.0 * np.pi)) * dW
+
+
+def magnetic_form_factor_shift(P, Q, bsp_data, Z: int) -> float:
+    """δE_g of one orbital: 2 ∫ P Q Ṽ_mag dr  (RCI-Q convention).
+
+    ``P``/``Q`` are the orbital's B-spline coefficient vectors (or grid
+    tabulations); the factor 2 is the two symmetric P–Q blocks.  The
+    overall sign was anchored on hydrogenic ions (see module docstring).
+    """
+    from atomx.numerics.radial_workspace import eval_orbital_pair, workspace_arrays
+
+    gr, grw = workspace_arrays(bsp_data)
+    fP, fQ = eval_orbital_pair(P, Q, bsp_data)
+    grid = np.asarray(gr, dtype=float).ravel()
+    w = np.asarray(grw, dtype=float).ravel()
+    Vt = V_magnetic_form_factor(grid, Z)
+    return 2.0 * float(np.sum(w * np.asarray(fP).ravel() * np.asarray(fQ).ravel() * Vt))
+
+
+# ---------------------------------------------------------------------------
 # Backend
 # ---------------------------------------------------------------------------
 
@@ -217,17 +374,18 @@ def V_flambaum_ginges_electric(r, Z: int) -> np.ndarray:
 class FlambaumGingesBackend(SEBackend):
     """Flambaum–Ginges (PRA 72, 052115, 2005) local radiative potential.
 
-    Evaluates ⟨a | V_l + V_f | a⟩ over the occupied orbitals.  The
-    simplified Wichmann–Kroll piece is a *vacuum-polarization*
+    Evaluates ⟨a | V_l + V_f | a⟩ + δE_g(magnetic) over the occupied
+    orbitals.  The simplified Wichmann–Kroll piece is a *vacuum-polarization*
     contribution and is exposed separately.  The magnetic form-factor
-    Φ_g (non-local γ·∇ operator, ~10 % effect on p-states) is deferred.
+    Φ_g enters through the off-diagonal P–Q expectation value
+    ``2∫P Q Ṽ_mag dr`` (see :func:`magnetic_form_factor_shift`).
     """
 
     name = "flambaum_ginges"
     description = (
         "Flambaum-Ginges (PRA 72, 052115, 2005) local radiative "
-        "potential: V_l (low-frequency) + V_f (high-frequency electric). "
-        "Magnetic form-factor V_g not yet included."
+        "potential: V_l (low-frequency) + V_f (high-frequency electric) "
+        "+ magnetic form-factor Φ_g (2∫PQ Ṽ_mag dr)."
     )
 
     def compute(self, orbitals, bsp_data, Z) -> SEResult:
@@ -242,8 +400,10 @@ class FlambaumGingesBackend(SEBackend):
         gr, grw = workspace_arrays(bsp_data)
 
         # Build the local FG potential once on the grid — same for every
-        # orbital, so we pay the quad cost only once.
+        # orbital, so we pay the quad cost only once.  The magnetic form
+        # factor is off-diagonal and is applied per orbital below.
         V_grid = V_flambaum_ginges_electric(gr, Z)
+        Vt_grid = V_magnetic_form_factor(gr, Z)
 
         per_orbital = {}
         E_SE = 0.0
@@ -256,23 +416,9 @@ class FlambaumGingesBackend(SEBackend):
             rho = fP * fP + fQ * fQ
 
             E_a = float(np.sum(grw * rho * V_grid))
-            per_orbital[label] = E_a
-            E_SE += occ * E_a
+            # Magnetic form factor: 2 ∫ P Q Ṽ_mag dr (sign per module docstring).
+            E_g = 2.0 * float(np.sum(grw * fP * fQ * Vt_grid))
+            per_orbital[label] = E_a + E_g
+            E_SE += occ * (E_a + E_g)
 
         return SEResult(E_SE=E_SE, per_orbital=per_orbital, method=self.name)
-
-
-# ---------------------------------------------------------------------------
-# Deferred: magnetic form-factor Φ_g  (FG eq. 7)
-# ---------------------------------------------------------------------------
-# Φ_g(r) = (α/(4π m)) · i γ · ∇[ Φ(r) · ( ∫₁^∞ dt / (t² √(t² − 1)) · e^{−2trm} − 1 ) ]
-#
-# In the radial Dirac basis the operator i γ·∇ acting on a scalar V(r)
-# couples the large and small components via the kappa quantum number.
-# The diagonal radial matrix element reduces to
-#
-#     ⟨a | Φ_g | a⟩ = (α/(4π)) · ∫₀^∞ P_a(r) Q_a(r) · g_κ(r, Z) dr
-#
-# with g_κ containing the derivative of the Compton-length kernel and a
-# κ-dependent prefactor.  To be added alongside the hyperfine B-constant
-# calculation, which reuses the same radial machinery.

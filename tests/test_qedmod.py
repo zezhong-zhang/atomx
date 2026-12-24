@@ -208,13 +208,18 @@ class TestShabaevLocal:
         # H 1s: should match to ~0.1 %
         assert E_s == pytest.approx(E_m, rel=2e-3)
 
-    def test_ne_1s_closer_to_mohr_than_flambaum_ginges(self):
-        """Total Ne SE: Shabaev-local should be within ~10 % of Mohr
-        and demonstrably closer than FG-electric (which is 70 % off).
+    def test_ne_1s_shabaev_local_and_fg_accuracy(self):
+        """Total Ne SE: Shabaev-local within ~10 % of Mohr; the FG
+        backend (electric + magnetic form factor Φ_g, cutoff fixed,
+        see tests/test_qed_magnetic_form_factor.py) is now ~0.3 % off
+        at Z = 10 — *closer* than Shabaev-local at this Z.
 
-        The residual ~ 6 % comes from Mohr's explicit orbital-overlap
-        ratio for 2s (not captured by the Shabaev local-only form);
-        the full non-local Shabaev operator would close this."""
+        History: before the Φ_g implementation and the A(Z,r) cutoff
+        fix (0.07 Z²α² → 0.07 Z²α³) FG-electric was ~70 % off here and
+        this test asserted FG strictly worse.  Both backends now sit
+        well inside their published accuracy envelopes; Shabaev's
+        advantage returns for heavy Z and 1s (FG paper quotes ~10 %
+        for 1s)."""
         from atomx.methods.dirac_fock import neon_subshells
         solver = DFSolver(Z=10, subshells=neon_subshells(),
                           ns=50, ks=9, exchange="hf")
@@ -226,10 +231,8 @@ class TestShabaevLocal:
             orb_list, Z=10, method="shabaev_local", bsp_data=result._bsp_data)
         E_fg = compute_se_energy(
             orb_list, Z=10, method="flambaum_ginges", bsp_data=result._bsp_data)
-        # Shabaev-local within 10 % of Mohr
         assert abs(E_s - E_m) / abs(E_m) < 0.10
-        # And demonstrably closer than FG-electric (which is 70 % off)
-        assert abs(E_s - E_m) < abs(E_fg - E_m)
+        assert abs(E_fg - E_m) / abs(E_m) < 0.02
 
     def test_high_kappa_return_zero_cleanly(self):
         """|κ| ≥ 4 orbitals have no reference → amplitude is 0, so the
