@@ -19,6 +19,8 @@ inside a degenerate manifold; Davidson mixtures shifted NiO E(3T2) by ~0.2 eV).
 name           model                                  NiO E(3T2) (exp ~1.1 eV); spin-free, eV
 =============  =====================================  ==========================================
 nevpt2         SC-NEVPT2, CAS(n_d+4, 12) 3d+3d'+eg-L  default: 1.204 (X2C, ANO-RCC, with SO)
+nevpt2-qd      QD-NEVPT2 diagonal, CAS(n_d+4, 12)      stage 1: common SA canonical orbitals,
+                                                      all states corrected (off-diagonal H^(2): stage 2)
 nevpt2-dd      SC-NEVPT2, CAS(n_d, 10) 3d + 3d'       1.070 (non-relativistic, def2 "accurate")
 nevpt2-d       SC-NEVPT2, CAS(n_d, 5)                 1.196 (non-relativistic, def2 "accurate")
 casscf         SA-CASSCF(n_d+4, 12)                   1.077 (non-relativistic, def2 "accurate")
@@ -96,8 +98,14 @@ METHODS: dict[str, LigandFieldMethod] = {m.name: m for m in (
     LigandFieldMethod("nevpt2", "nevpt2", "d+d'+L",
                       "SC-NEVPT2 on Oh-constrained SA-CASSCF(3d + 3d' + eg-sigma ligands); most complete, "
                       "default", True),
+    LigandFieldMethod("nevpt2-qd", "nevpt2-qd", "d+d'+L",
+                      "QD-NEVPT2 diagonal (stage 1: state-averaged canonical orbitals, all states corrected) "
+                      "on Oh-constrained SA-CASSCF(3d + 3d' + eg-sigma ligands)"),
     LigandFieldMethod("nevpt2-dd", "nevpt2", "d+d'", "SC-NEVPT2 on Oh-constrained SA-CASSCF(3d + 3d')"),
+    LigandFieldMethod("nevpt2-qd-dd", "nevpt2-qd", "d+d'",
+                      "QD-NEVPT2 diagonal (stage 1) on Oh-constrained SA-CASSCF(3d + 3d')"),
     LigandFieldMethod("nevpt2-d", "nevpt2", "d", "SC-NEVPT2 on Oh-constrained SA-CASSCF(3d)"),
+    LigandFieldMethod("nevpt2-qd-d", "nevpt2-qd", "d", "QD-NEVPT2 diagonal (stage 1) on Oh-constrained SA-CASSCF(3d)"),
     LigandFieldMethod("casscf", "casscf", "d+d'+L", "Oh-constrained SA-CASSCF(3d + 3d' + eg-sigma ligands)"),
     LigandFieldMethod("casscf-d", "casscf", "d", "Oh-constrained SA-CASSCF(3d); ionic reference level"),
 )}

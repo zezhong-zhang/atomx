@@ -153,6 +153,27 @@ def test_nio_cluster_nevpt2_d_symmetry_defined_states():
 
 
 @needs_pyscf
+@pytest.mark.slow
+def test_nio_cluster_nevpt2_qd_d_common_canonical_states():
+    """QD-NEVPT2 diagonal stage 1 (def2-SVP): one state-averaged canonical orbital set and a
+    shared integral container serve every model state (no group representative; the state-
+    independent Sijrs class is computed once).  E(3T2) 1.1143 eV.  The ~0.2 eV relaxation of
+    E(3T1) relative to per-state canonical SC-NEVPT2 is the documented QD method change
+    (SA denominators; Tanabe-Sugano 3T1 residuals improve 10x, B 0.152 -> 0.136 eV), and the
+    0.1 meV in-group spread is the stage-1 residual the stage-2 off-diagonal H^(2) removes."""
+    res = lf.d_d_excitations("NiO", method="nevpt2-qd-d", basis="fast", relativity="none",
+                              spin_orbit=False, threads=8)
+    for g in res.groups[1:]:
+        assert sorted(x.split("#")[0] for x in g["irreps"]) == ["B1g", "B2g", "B3g"]
+        assert g["spread_eV"] < 5e-4
+    assert res.ligand_field["E_3T2_eV"] == pytest.approx(1.1143, abs=2e-3)
+    assert res.ligand_field["E_3T1F_eV"] == pytest.approx(1.8910, abs=2e-3)
+    qd = res.provenance["active_selection"]["qd_nevpt2"]
+    assert qd["sijrs_shared_Ha"] < 0.0
+    assert res.provenance["active_selection"]["nevpt2_ambiguous_groups"] == []
+
+
+@needs_pyscf
 def test_nio_cluster_spin_orbit_fast_regression():
     """casscf-d + X2C + SOMF on the fast basis: the 3A2g ground state stays a Gamma5 triplet
     (double group), all spins of d8 enter (10 triplets x 3 + 15 singlets = 45 components)."""

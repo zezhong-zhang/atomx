@@ -46,7 +46,7 @@ python scripts/build_project_index.py --tests src/atomx/atom.py --limit 10
 | [src/atomx/plasma/](src/atomx/plasma/) | 13 |
 | [src/atomx/potentials/](src/atomx/potentials/) | 8 |
 | [src/atomx/properties/](src/atomx/properties/) | 31 |
-| [src/atomx/providers/](src/atomx/providers/) | 7 |
+| [src/atomx/providers/](src/atomx/providers/) | 8 |
 | [src/atomx/reference_data/](src/atomx/reference_data/) | 10 |
 | [src/atomx/scattering/](src/atomx/scattering/) | 54 |
 | [src/atomx/spectrum/](src/atomx/spectrum/) | 7 |

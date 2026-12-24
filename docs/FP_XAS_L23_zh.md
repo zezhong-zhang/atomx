@@ -654,6 +654,19 @@
     - 团簇中的双电子 SO 项只算金属单中心；点电荷不进入 h₁ 的 SO 项。
     - QD-NEVPT2 仍未实现。
     - atomx 自己的 Dirac–Fock 还不能改变光速：c 在约 20 个模块中是 import 时的常量。目前只在 PySCF 路径上分离相对论效应。
+- **QD-NEVPT2 第一阶段：对角有效哈密顿量（`correlation="nevpt2-qd"`，方法 `nevpt2-qd` / `nevpt2-qd-dd` / `nevpt2-qd-d`；引擎 `providers/pyscf_qd_nevpt2.py`；2026-12-24）**：
+  - 构造：整个模型空间共用一组态平均正则轨道（SA Fock 对角化核/虚空间、活性块为 SA 平均密度自然轨道——与 PySCF `canonicalize(sort=True, cas_natorb=True)` 完全相同的约定），CI 转动按每个态自己的 nelecas 进行（自旋混合平均违反 PySCF 内置转动对单一 nelecas 的假设，必须逐态做）；一套共享的 `_ERIS` 变换积分服务全部态，与态无关的 (0) 类 Sijrs 只算一次。引擎自检：同一公共基上本实现与 `NEVPT(canonicalized=True).kernel()` 逐态一致（<3×10⁻¹⁵ Ha）；等 nelec 子空间上正则化与 PySCF 内置 `canonicalize` 的 CI 逐位相同。
+  - 与态特定 SC-NEVPT2 的对照（def2-SVP NiO₆，CAS(8,5)，非相对论，10 个三重态全部修正）：
+
+    | | E(³T₂) = 10Dq | ³T₁(F) | ³T₁(P) | B | 组内展宽 | NEVPT2 耗时 |
+    |---|---|---|---|---|---|---|
+    | 态特定正则（roots=all） | 1.1069 | 2.0904 | 3.7122 | 0.152 | <1.1×10⁻⁶ | 83.6 s |
+    | QD 对角（公共 SA 轨道） | 1.1143 | 1.8910 | 3.5106 | 0.136 | ≤1.0×10⁻⁴ | 50.2 s |
+
+    - 方法学移动：³T₂ +7 meV，³T₁ −0.20 eV。这是参考哈密顿量的改变（SA 分母 vs 态专属分母），不是调参：Tanabe–Sugano ³T₁ 拟合残差从 −0.211 eV 改善 10 倍到 −0.017 eV，B 从 0.152 降到 0.136 eV，说明 QD 对角元作为统一有效哈密顿量内部自洽性更好。态特定计算仍以 `nevpt2*` 方法名保留。
+    - 组内展宽从 <1 μeV 变为约 0.1 meV：Stage 1 只构造对角元，这个展宽就是尚未构造的 H^(2) 非对角元量级；第二阶段完成后，简并多重态在 H_eff 对角化下恢复精确简并（构造上保证）。
+  - 速度：共享 ERIS 加 Sijrs 复用使 NEVPT2 阶段比 roots=all 的态特定路径快约 40%（快基组）；同时消掉了每组代表根的任意性（roots 参数对 `nevpt2-qd` 不适用，每个态都被修正）。
+  - 未实现（第二阶段）：八个强收缩类的振幅向量 v_μ(m) 与 H^(2)_mm' = Σ_μ v_μ(m)v_μ(m')/(E₀−E_μ) 非对角元；对角化不变性检验（模型空间内旋转 H_eff 本征值不变）；关联进入自旋轨道耦合的非对角通道。
 - **多浴位 ED-DMFT（`atomx.embedding.multibath_ed`，`fp_nio_dmft_rerun.py U J nb`，`fp_nio_dmft_aim.py hyb_nb / jcond_nb / scan_nb3`；浴大小已收敛，结论仍为阴性）**：
   - 求解器：每个 (轨道, 自旋) 配 nb 个浴位。浴从 O 2p 窗口内按等权重分段投影得到（`project_bath_multi`）。由于浴是占据的，n_d ≤ 10 自然限制空穴数，(N, n_d, 空穴) 扇区枚举是严格的，不需截断。
   - 数值方法：
@@ -852,4 +865,4 @@ TDDFT+U 给出 NiO 在强场下 U 降低（Tancogne-Dejean, Sentef, Rubio, PRL 1
     ROHF 用 `init_guess="atom"`；能量移动 < 0.6 mHa），修复后重复运行差 < 10⁻¹³ Ha，组内展宽 < 0.3 μeV。
   - NEVPT2 非变分：轨道或 CI 残差 δ 一阶进入（|E_PT|·δ）。CASSCF 轨道梯度收紧到 1e-6、CASCI 残差到 1e-12
     （默认 3.2e-5 / 1e-10）。对照实验（小基组 fast，各两次）：默认容差运行间 NEVPT2 差 1.2e-4 eV，收紧后 < 2.5e-11 eV；两组均值本身只差 1e-6 eV，且收紧仅多 6% 时间（948 s vs 895 s），故保留收紧值。
-8. 嵌入 NiO₆ 的 CASSCF/NEVPT2：~~E(3T₂) = 1.16 eV，通过~~，已撤回，见"修正：简并态上的 SC-NEVPT2 定义"。现在的状态：Oh 约束的 SA-CASSCF 已实现；默认计算（`nevpt2`，CAS(12,12)，X2C + SOMF，ANO-RCC）给出自旋无关 10Dq 1.204 eV，³T₂g 的精细结构分布在 1.166–1.256 eV；活性空间的不确定度约 0.1 eV，基组约 0.03 eV（见"相对论与自旋轨道耦合"）。下一步：性能（剖析、密度拟合），以及 QD-NEVPT2。待办：O QZVPP 和离子势的检验；用 AILFT 提取 10Dq、B、C 接回多重态和浴模型。
+8. 嵌入 NiO₆ 的 CASSCF/NEVPT2：~~E(3T₂) = 1.16 eV，通过~~，已撤回，见"修正：简并态上的 SC-NEVPT2 定义"。现在的状态：Oh 约束的 SA-CASSCF 已实现；默认计算（`nevpt2`，CAS(12,12)，X2C + SOMF，ANO-RCC）给出自旋无关 10Dq 1.204 eV，³T₂g 的精细结构分布在 1.166–1.256 eV；活性空间的不确定度约 0.1 eV，基组约 0.03 eV（见"相对论与自旋轨道耦合"）。QD-NEVPT2 第一阶段（对角有效哈密顿量，公共 SA 正则轨道）已实现（见上一条），第二阶段（H^(2) 非对角元 + 对角化不变性）待做。下一步：性能（剖析已完成，密度拟合待评估），以及 QD 第二阶段。待办：O QZVPP 和离子势的检验；用 AILFT 提取 10Dq、B、C 接回多重态和浴模型。

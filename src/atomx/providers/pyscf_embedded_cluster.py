@@ -61,7 +61,7 @@ ACTIVE_SPACES = {
     "d+d'": "metal 3d + 3d' correlating shell (CAS(n_d,10))",
     "d+d'+L": "metal 3d + 3d' + eg-sigma bonding ligand pair (CAS(n_d+4,12))",
 }
-CORRELATION = ("casscf", "nevpt2")
+CORRELATION = ("casscf", "nevpt2", "nevpt2-qd")
 
 
 @dataclass(frozen=True)
@@ -394,6 +394,11 @@ def multiplets(mf, mol, mf_ref, *, metal: str, n_d: int, active_space: str = "d+
     (NiO 3T2: pure components 1.107 eV, (B1g+B2g)/sqrt2 1.296 eV, def2-SVP); irrep-pure
     components are the group-defined choice.  A group with two components in one D2h irrep has
     no unique pure basis: all its members are corrected and the spread is reported.
+    ``correlation="nevpt2-qd"`` (:mod:`atomx.providers.pyscf_qd_nevpt2`) replaces the
+    per-state canonicalisation with one state-averaged canonical orbital set and a shared
+    integral container for all model states (diagonal of the QD effective Hamiltonian;
+    off-diagonal H^(2) terms are stage 2), so multiplet components share denominators and
+    every state is corrected, not a group representative.
 
     Without ``spin_orbit`` the states are the high-spin manifold and the orbitals are averaged
     over it.  With ``spin_orbit`` every spin of the d^n manifold is included, the orbitals are
@@ -491,6 +496,22 @@ def multiplets(mf, mol, mf_ref, *, metal: str, n_d: int, active_space: str = "d+
                     raise ProviderContractError(
                         f"SA-CASSCF({nel},{ncas}) broke cubic symmetry: 2S={ts} B1g/B2g/B3g root {k} spread "
                         f"{np.ptp([t for t in trio if t is not None]) * HARTREE_EV:.4f} eV")
+    if correlation == "nevpt2-qd":
+        # diagonal QD-NEVPT2 (stage 1): every model state is corrected on one common
+        # state-averaged canonical orbital set with a shared integral container; the
+        # per-state group-representative shortcut below does not apply.
+        from atomx.providers import pyscf_qd_nevpt2 as qd
+
+        wsum = float(sum(st["two_s"] + 1 for st in states))
+        mo, mo_e, cis, qd_info = qd.sa_canonicalize(
+            mc, mo, [dict(ci=st["ci"], nelec=st["nelec"], weight=(st["two_s"] + 1) / wsum) for st in states])
+        eris = qd.shared_eris(mf_ref, mo, ncas, states[0]["nelec"])
+        e_sijrs = None
+        for st, c in zip(states, cis, strict=True):
+            st["ci"] = c
+            st["e_pt"], e_sijrs = qd.state_energy(mf_ref, mo, mo_e, ncas, st["nelec"], c, eris, sijrs=e_sijrs)
+        qd_info["sijrs_shared_Ha"] = e_sijrs
+        sel["qd_nevpt2"] = qd_info
     e_min = min(st["e_cas"] for st in states)
     ambiguous = []
     groups_by_spin = {}
@@ -504,14 +525,15 @@ def multiplets(mf, mol, mf_ref, *, metal: str, n_d: int, active_space: str = "d+
             unique = len(set(irs)) == len(irs)
             if not unique:
                 ambiguous.append([states[i]["label"] for i in g])
-            if correlation != "nevpt2":
+            if correlation == "casscf":
                 for i in g:
                     states[i]["e_pt"] = 0.0
                 continue
-            todo = g if (nevpt2_roots == "all" or not unique) else g[:1]
-            corr = {i: _nevpt2(mf_ref, mo, ncas, states[i]["nelec"], states[i]["ci"]) for i in todo}
-            for i in g:
-                states[i]["e_pt"] = corr.get(i, corr[todo[0]])
+            if correlation == "nevpt2":
+                todo = g if (nevpt2_roots == "all" or not unique) else g[:1]
+                corr = {i: _nevpt2(mf_ref, mo, ncas, states[i]["nelec"], states[i]["ci"]) for i in todo}
+                for i in g:
+                    states[i]["e_pt"] = corr.get(i, corr[todo[0]])
     group_spread_eV = 0.0
     for grp in groups_by_spin.values():
         for g in grp:
@@ -539,15 +561,22 @@ def multiplets(mf, mol, mf_ref, *, metal: str, n_d: int, active_space: str = "d+
         m_ao = so.somf_ao(mol, mc.make_rdm1(), one_center_atom=0 if so_one_center else None)
         c_act = mo[:, mc.ncore:mc.ncore + ncas]
         w = so.active_so_integrals(m_ao, c_act)
-        keys = ("e_cas", "e_tot_sym") if correlation == "nevpt2" else ("e_cas",)
+        keys = ("e_cas", "e_tot_sym") if correlation in ("nevpt2", "nevpt2-qd") else ("e_cas",)
         fs = so.quasi_degenerate(states, w, ncas, energy_keys=keys)
         fs = fs if len(keys) > 1 else {"e_cas": fs}
         e_tot_min = min(st["e_tot"] for st in states)
+        if correlation == "nevpt2-qd":
+            diag = ("per-state SC-NEVPT2 diagonal on state-averaged canonical orbitals (QD-NEVPT2 "
+                    f"stage 1, Sijrs shared; max in-group spread {group_spread_eV:.4f} eV); "
+                    "off-diagonal H^(2) not yet implemented")
+        elif correlation == "nevpt2":
+            diag = ("group-mean SC-NEVPT2 correction per degenerate spin-free group (per-state "
+                    f"canonicalisation); max in-group spread {group_spread_eV:.4f} eV")
+        else:
+            diag = None
         raw["spin_orbit"] = {
             "casscf": fs["e_cas"], "correlated": fs.get("e_tot_sym", fs["e_cas"]),
-            "correlated_diagonal": ("group-mean SC-NEVPT2 correction per degenerate spin-free group; max in-group "
-                                    f"spread {group_spread_eV:.4f} eV (QD-NEVPT2 not implemented)")
-            if correlation == "nevpt2" else None,
+            "correlated_diagonal": diag,
             "nevpt2_group_spread_eV": group_spread_eV,
             "spin_free_states": [{"label": st["label"], "two_s": st["two_s"],
                                   "casscf_eV": (st["e_cas"] - e_min) * HARTREE_EV,
@@ -862,6 +891,8 @@ def embedded_cluster_multiplets(spec: OctahedralEmbedding, *, correlation: str =
             approximations += ("X2C with a non-relativistically contracted basis",)
         if correlation == "nevpt2":
             approximations += ("SC-NEVPT2" + ("-representative-root-per-group" if nevpt2_roots == "representative" else ""),)
+        elif correlation == "nevpt2-qd":
+            approximations += ("QD-NEVPT2-diagonal-stage1",)
         system = {k: v for k, v in asdict(spec).items()}
         return _package(raw, system, correlation, active_space, {spec.metal: basis_metal, spec.ligand: basis_ligand},
                         mad, approximations, dict(_provenance(t0, nthr), nao=mol.nao, rohf_energy_Ha=float(mf.e_tot),

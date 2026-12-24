@@ -5,6 +5,24 @@ is `atomx.__version__` (`src/atomx/__init__.py`); see `CHANGELOG.md` for the
 per-version summary.
 ## Unreleased
 
+### QD-NEVPT2 diagonal (stage 1): new correlation option `nevpt2-qd` (2026-12-24)
+
+Additive. `correlation="nevpt2-qd"` on `embedded_cluster_multiplets`/`free_ion_multiplets`, and
+new ligand-field methods `nevpt2-qd`, `nevpt2-qd-dd`, `nevpt2-qd-d`
+(`embedding.embedded_cluster.METHODS`; engine `atomx.providers.pyscf_qd_nevpt2`).  Stage 1 builds
+the diagonal of the QD effective Hamiltonian: one state-averaged canonical orbital set (SA Fock,
+active block = SA natural orbitals - the PySCF `canonicalize(sort=True, cas_natorb=True)`
+convention, with the CI rotation done per state because the spin-mixed average violates the
+built-in single-`nelecas` assumption) and one shared `_ERIS` container serve every model state;
+the state-independent (0) class `Sijrs` is computed once.  Every state is corrected - the
+`nevpt2_roots` group-representative shortcut does not apply.
+
+This is a method change with visible shifts (def2-SVP NiO: E(3T2) 1.1069 -> 1.1143 eV,
+E(3T1) moves -0.20 eV toward the Tanabe-Sugano fit, B 0.152 -> 0.136 eV; per-state canonical
+SC-NEVPT2 stays available as `nevpt2*`).  The in-group spread becomes ~0.1 meV (the residual the
+stage-2 off-diagonal H^(2) terms remove by construction; they are not implemented yet).  On the
+fast basis the stage is ~40% faster than per-state `nevpt2` with `roots="all"` (50 s vs 84 s).
+
 ### Determinism and thread budget in the embedded-cluster engine (2026-12-23)
 
 The tight-s placeholder on TIP centres (exponent 1e6) was removed: its 18 virtual orbitals at
