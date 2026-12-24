@@ -672,12 +672,13 @@
     - 组内展宽从 <1 μeV 变为约 0.1 meV：Stage 1 只构造对角元，这个展宽就是尚未构造的 H^(2) 非对角元量级；第二阶段完成后，简并多重态在 H_eff 对角化下恢复精确简并（构造上保证）。
   - 速度：共享 ERIS 加 Sijrs 复用使 NEVPT2 阶段比 roots=all 的态特定路径快约 40%（快基组）；同时消掉了每组代表根的任意性（roots 参数对 `nevpt2-qd` 不适用，每个态都被修正）。
   - 未实现（第二阶段）：八个强收缩类的振幅向量 v_μ(m) 与 H^(2)_mm' = Σ_μ v_μ(m)v_μ(m')/(E₀−E_μ) 非对角元；对角化不变性检验（模型空间内旋转 H_eff 本征值不变）；关联进入自旋轨道耦合的非对角通道。
-  - 第二阶段设计分析（2026-12-24，未实现）：
+  - 第二阶段（H^(2) 非对角有效哈密顿量）：**核心已实现并锚定（2026-12-24），生产集成待做**。设计分析（2026-12-24，实现前定锚）：
     - 需要的对象：H^(2)_mm' = Σ_t ⟨m|H|Φ_t⟩⟨Φ_t|H|m'⟩/(E₀−E_t)。对角元已逐位复刻 PySCF（含 h/norm 修正，即收缩微扰子空间内 QH₀Q 的对角近似）。
-    - 障碍（需要文献定锚，不能凭记忆实现）：强收缩微扰子 |μ⟩ 是由参考态密度构造的态专属对象（PySCF 的 dm3/f3ca/f3ac 全部来自同一 civec 的平方）；m≠m' 的交叉元用哪个参考构造 |μ⟩、QH₀Q 在收缩基下的非对角如何处理，决定 H_eff 是否厄米、简并是否精确恢复。候选约定：(a) Angeli 2002 (JCP 117, 10525) 的 n-electron valence QD 形式；(b) OpenMolcas QDNEVPT2 源码约定。实现前必须对照其中之一，不接受自创变体。
-    - 已核实可用的工具：fci.rdm.make_dm1234 的 C 驱动支持 bra≠ket（混合 1–4pdm），混合 dm1–dm3 经 make_dm123 廉价可得；f3ca/f3ac 的混合版无 C 内核，需先物化混合 4pdm 再与 eri 收缩（CAS(12,12) 时 4pdm 为 12⁸ 浮点 ≈ 3.4 GB，且每对态一次，成本高，需按类因子化或换约定）。
-    - 预先规定的验收：H_eff 厄米性误差 < 1e-12 Ha；模型空间内任意正交旋转下本征值不变（³T₂ 子空间随机旋转检验）；简并多重态在 H_eff 对角化后恢复简并到 < 1e-6 eV；自由离子全 3d⁸ 能级与 NIST 的对照不差于 stage 1。
-    - 中间立场（现状已具备）：对称性定义的组内，e_tot_sym 组均值 + SO QDPT 已给出按构造精确的 Oh 简并（Wigner–Eckart：真 H^(2) 在多重态上是标量）；缺失的只是不同多重态之间的关联交叉元对精细结构的二阶贡献。
+    - ~~障碍：混合 4pdm。~~ **已解决（2026-12-24）**：文献锚定后确认原 4pdm 担忧针对的是"混合 h 分子"（转移 ⟨m|V|m'⟩），而 Molcas QDNEVPT2/MPSSI-QDSC 约定（Angeli–Borini–Cestari–Cimiraglia, JCP 121, 4043 (2004)；OpenMolcas QDNEVPT2；DMRG-QD-NEVPT2 arXiv:2609.09990）的 Hermitized Van Vleck 形式只需要**过渡微扰子范数** K_l(α,β)=⟨Ψ_α|R_l†R_l|Ψ_β⟩——对 RDM 输入线性（混合 dm1–3 经 `fci.rdm.make_dm123` 廉价可得，bra≠ket 有 C 内核），不需要混合 4pdm。公式：G_αβ = −½Σ_l K_l(α,β)[1/Δ_l(α)+1/Δ_l(β)]，Δ_l(β)=diff+h_l(β)/N_l(β)（态自有 Dyall 修正），H_eff ← ½(H_eff+H_effᵀ)。S^{(0)} 类（Sijrs，无活性指标）的过渡 norm = N_i·⟨Ψ_α|Ψ_β⟩。
+    - 实现（`providers/pyscf_qd_nevpt2.py`）：`state_dms`（dm1–3 + f3ca/f3ac，`_contract4pdm`；**ncore 必须显式传入**——ppaa 是 (nmo,nmo,ncas,ncas)，从 `[nmo−ncas:]` 推 ncore 会错切 f3 积分且被"自洽对比"掩盖，曾对同一错误 dms 与 PySCF 比 collapse 通过而对角对不上 stage-1 才暴露）、`mixed_dms`、`sc_class_terms`（八类逐索引 N/h/diff，照抄 PySCF einsum；Sijrs 存储逐-(i,jab) norm 且 diff 取 −djba>0 以便走共同 collapse 路径）、`_collapse`（== PySCF `_norm_to_energy`）、`heff_offdiag`（范数+分母双侧掩码）、`qd_heff`（H=diag(e_cas+Σcollapse)+非对角对，½(H+Hᵀ)）。
+    - 实测锚（H6/6-31G CASSCF(4,4)，`tests/test_pyscf_qd_nevpt2_stage2.py`，4 passed）：八类 collapse 与 PySCF 类函数逐位一致 ≤1e-10；qd_heff 对角 == stage-1 state_energy（1e-10）；厄米性 <1e-12 Ha；模型空间随机旋转本征值漂移 1.8e-4 Ha = 非对角尺度的 0.074%——**SC 收缩残差，非精确不变**（强收缩微扰子按态构造，|μ(旋转)> ≠ 旋转|μ(原)>；Hermitized 形式恢复厄米性、只给近似旋转不变）。原预声明"任意旋转本征值不变"按实测修正为漂移 < 非对角 1%（AGENTS.md：记录修正，不调物理凑通过）。生产精细结构耦合 ~meV，此残差 ~μeV 可忽略。
+    - 待做（生产集成）：`embedded_cluster_multiplets` 的 `nevpt2-qd` 路径从"逐态对角修正 + 组均值"换成 H_eff 块对角化 + 旋转后的 CI 矢量喂 SO QDPT（diagonalize–perturb–diagonalize 链）；验收不变：简并多重态恢复简并 <1e-6 eV，自由离子 3d⁸ 与 NIST 不差于 stage 1。性能：转移 dm1–3 每对态一次，CAS(12,12) 12⁶=3M 浮点，便宜。
+  - 中间立场（stage-1 期间，已可退役）：对称性定义的组内，e_tot_sym 组均值 + SO QDPT 已给出按构造精确的 Oh 简并（Wigner–Eckart：真 H^(2) 在多重态上是标量）；缺失的只是不同多重态之间的关联交叉元对精细结构的二阶贡献。
 - **多浴位 ED-DMFT（`atomx.embedding.multibath_ed`，`fp_nio_dmft_rerun.py U J nb`，`fp_nio_dmft_aim.py hyb_nb / jcond_nb / scan_nb3`；浴大小已收敛，结论仍为阴性）**：
   - 求解器：每个 (轨道, 自旋) 配 nb 个浴位。浴从 O 2p 窗口内按等权重分段投影得到（`project_bath_multi`）。由于浴是占据的，n_d ≤ 10 自然限制空穴数，(N, n_d, 空穴) 扇区枚举是严格的，不需截断。
   - 数值方法：

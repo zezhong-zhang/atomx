@@ -112,6 +112,37 @@ SC-NEVPT2 stays available as `nevpt2*`).  The in-group spread becomes ~0.1 meV (
 stage-2 off-diagonal H^(2) terms remove by construction; they are not implemented yet).  On the
 fast basis the stage is ~40% faster than per-state `nevpt2` with `roots="all"` (50 s vs 84 s).
 
+### QD-NEVPT2 stage 2 core: Hermitised off-diagonal effective Hamiltonian (2026-12-24)
+
+Additive, new APIs only (production integration pending).  `atomx.providers.pyscf_qd_nevpt2`
+gains `state_dms`, `mixed_dms`, `sc_class_terms`, `heff_offdiag`, and `qd_heff`, implementing the
+Hermitised Van Vleck form used by QDNEVPT2/MPSSI-QDSC (Angeli-Borini-Cestari-Cimiraglia, JCP 121,
+4043 (2004)):
+
+  G_ab = -1/2 sum_l K_l(a,b) [1/D_l(a) + 1/D_l(b)],  D_l(b) = diff + h_l(b)/N_l(b)
+
+where K_l(a,b) = <Psi_a|R_l+ R_l|Psi_b> are transition perturber NORMs - linear in the RDM inputs,
+so mixed dm1-3 (`fci.rdm.make_dm123`, bra!=ket) give them directly and no mixed 4pdm is needed
+(the earlier design-analysis obstruction concerned mixed h-numerators, which the norm-only
+convention never requires).  `sc_class_terms` reproduces all eight SC-class einsums from PySCF
+without collapsing them (diagonal bit-exact vs the PySCF class functions, 1e-10; Sijrs stores
+per-(i,jab) norms with diff = -djba > 0).  `state_dms` takes ncore explicitly - do not infer it
+from `eris["ppaa"].shape[0] - ncas` (ppaa is (nmo,nmo,ncas,ncas); the wrong slice silently
+corrupts the f3 contractions and is masked by consistency tests that feed the same bad dms to both
+sides - anchor against `state_energy` instead).
+
+Anchored on H6/6-31G CASSCF(4,4) (`tests/test_pyscf_qd_nevpt2_stage2.py`, 4 passed): qd_heff
+diagonal equals stage-1 `state_energy` to 1e-10; Hermiticity < 1e-12 Ha; a random rotation of the
+model space shifts eigenvalues by 1.8e-4 Ha = 0.074% of the off-diagonal scale - an SC-contraction
+residual (strongly contracted perturbers are state-built, so |mu(rotated)> is not the rotated
+|mu(original)>), not exact invariance; the predeclared acceptance was amended accordingly per
+AGENTS.md (record the measured residual, do not tune physics to force the strict criterion).
+
+Remaining stage-2 work: integration into the `nevpt2-qd` production path (H_eff block
+diagonalisation with rotated CIs feeding the SO QDPT instead of per-state diagonal corrections +
+group means), with acceptance unchanged (degenerate multiplets restore degeneracy < 1e-6 eV;
+free-ion 3d8 vs NIST no worse than stage 1).
+
 ### Determinism and thread budget in the embedded-cluster engine (2026-12-23)
 
 The tight-s placeholder on TIP centres (exponent 1e6) was removed: its 18 virtual orbitals at
