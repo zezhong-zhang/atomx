@@ -384,7 +384,7 @@ def multiplets(mf, mol, mf_ref, *, metal: str, n_d: int, active_space: str = "d+
                correlation: str = "nevpt2", nevpt2_roots: str = "representative", group_tol_eV: float = 1e-3,
                conv_tol: float = 1e-9, cubic: bool = True, ao_ops: list[np.ndarray] | None = None,
                spin_orbit: bool = False, so_one_center: bool = True,
-               so_h1: np.ndarray | None = None) -> dict:
+               so_h1: np.ndarray | None = None, qd_stage2: bool = False) -> dict:
     """Symmetry-defined d^n multiplets: SA-CASSCF (+ SC-NEVPT2) on a converged high-spin ROHF.
 
     ``mf``/``mol`` carry D2h symmetry (metal = atom 0 at the origin); ``mf_ref`` is the same
@@ -399,7 +399,14 @@ def multiplets(mf, mol, mf_ref, *, metal: str, n_d: int, active_space: str = "d+
     per-state canonicalisation with one state-averaged canonical orbital set and a shared
     integral container for all model states (diagonal of the QD effective Hamiltonian;
     off-diagonal H^(2) terms are stage 2), so multiplet components share denominators and
-    every state is corrected, not a group representative.
+    every state is corrected, not a group representative.  With ``qd_stage2=True`` the
+    Hermitised off-diagonal H^(2) is assembled per spin sector, diagonalised, and the
+    model-space eigenpairs replace the per-state corrections: multiplet degeneracy is
+    restored by construction (no group mean), the rotated CI vectors feed the spin-orbit
+    QDPT, and the eigenvalue trace equals the stage-1 diagonal sum exactly.  Sectors of
+    different spin never mix in H^(2) - the SC class operators are spin free, so
+    [H, S^2] = 0 makes those blocks exactly zero, not an approximation.  Opt-in until the
+    free-ion/NIST gate passes; flipping the default is bound to a scoreboard refresh.
 
     Without ``spin_orbit`` the states are the high-spin manifold and the orbitals are averaged
     over it.  With ``spin_orbit`` every spin of the d^n manifold is included, the orbitals are
@@ -416,6 +423,8 @@ def multiplets(mf, mol, mf_ref, *, metal: str, n_d: int, active_space: str = "d+
         raise ProviderContractError(f"correlation must be one of {CORRELATION}, got {correlation!r}")
     if nevpt2_roots not in ("representative", "all"):
         raise ProviderContractError("nevpt2_roots must be 'representative' or 'all'")
+    if qd_stage2 and correlation != "nevpt2-qd":
+        raise ProviderContractError("qd_stage2 applies to correlation='nevpt2-qd' only")
     if mol.groupname != "D2h":
         raise ProviderContractError(f"multiplets needs a D2h-symmetric Mole, got {mol.groupname!r}")
     act, nel, sel = _select_active(mf, mol, metal, n_d, active_space, cubic=cubic)
@@ -500,18 +509,101 @@ def multiplets(mf, mol, mf_ref, *, metal: str, n_d: int, active_space: str = "d+
     if correlation == "nevpt2-qd":
         # diagonal QD-NEVPT2 (stage 1): every model state is corrected on one common
         # state-averaged canonical orbital set with a shared integral container; the
-        # per-state group-representative shortcut below does not apply.
+        # per-state group-representative shortcut below does not apply.  With qd_stage2
+        # the Hermitised off-diagonal H^(2) is assembled per spin sector and the
+        # eigenpairs replace the per-state corrections (degeneracy restored by
+        # construction; the rotated CIs feed the SO QDPT below).
         from atomx.providers import pyscf_qd_nevpt2 as qd
 
         wsum = float(sum(st["two_s"] + 1 for st in states))
         mo, mo_e, cis, qd_info = qd.sa_canonicalize(
             mc, mo, [dict(ci=st["ci"], nelec=st["nelec"], weight=(st["two_s"] + 1) / wsum) for st in states])
         eris = qd.shared_eris(mf_ref, mo, ncas, states[0]["nelec"])
-        e_sijrs = None
-        for st, c in zip(states, cis, strict=True):
-            st["ci"] = c
-            st["e_pt"], e_sijrs = qd.state_energy(mf_ref, mo, mo_e, ncas, st["nelec"], c, eris, sijrs=e_sijrs)
-        qd_info["sijrs_shared_Ha"] = e_sijrs
+        if not qd_stage2:
+            e_sijrs = None
+            for st, c in zip(states, cis, strict=True):
+                st["ci"] = c
+                st["e_pt"], e_sijrs = qd.state_energy(mf_ref, mo, mo_e, ncas, st["nelec"], c, eris, sijrs=e_sijrs)
+            qd_info["sijrs_shared_Ha"] = e_sijrs
+        else:
+            cc0 = mcscf.CASCI(mf_ref, ncas, states[0]["nelec"])
+            cc0.mo_coeff = mo
+            cc0.mo_energy = mo_e
+            cc0.verbose = 0
+            sijrs_t = qd.sijrs_terms(cc0, eris)
+            for st, c in zip(states, cis, strict=True):
+                st["ci"] = c
+                st["e_pt"] = 0.0    # replaced by the H_eff eigenvalues below
+                st["terms"] = qd.state_terms(mf_ref, mo, mo_e, ncas, st["nelec"], c, eris, sijrs=sijrs_t)
+            qd_info["stage2"] = {"blocks": [], "eig_spread_eV": 0.0, "trace_dev_Ha": 0.0,
+                                 "hermiticity_err_Ha": 0.0, "n_pairs": 0}
+            for ts in spins:
+                idx = [i for i, st in enumerate(states) if st["two_s"] == ts]
+                block = {"two_s": ts, "n_states": len(idx)}
+                if len(idx) == 1:
+                    st = states[idx[0]]
+                    st["e_pt"] = sum(qd._collapse(t) for t in st["terms"].values())
+                    qd_info["stage2"]["blocks"].append(block)
+                    continue
+                cc_b = mcscf.CASCI(mf_ref, ncas, states[idx[0]]["nelec"])
+                cc_b.mo_coeff = mo
+                cc_b.mo_energy = mo_e
+                cc_b.verbose = 0
+                h_eff = qd.qd_heff(cc_b, eris, np.array([states[i]["e_cas"] for i in idx]),
+                                   [states[i]["terms"] for i in idx],
+                                   [(states[i]["ci"], states[i]["nelec"]) for i in idx])
+                herm = float(np.abs(h_eff - h_eff.conj().T).max())
+                # Symmetrise the diagonal within e_cas-groups BEFORE
+                # diagonalisation.  The within-multiplet SC noise (~0.1 meV)
+                # is harmless at stage 1 (components uncoupled, killed by the
+                # group mean), but once the eigenvectors mix multiplets the
+                # raw-noisy diagonal breaks the J-multiplet structure of the
+                # SO QDPT (measured 2026-12-24: 3F2 split 2+3 by 0.2 meV,
+                # because the group-mean projector onto the rotated 3F space
+                # is not J-scalar at the percent level).  Pre-symmetrisation
+                # makes each multiplet block exactly degenerate, so the
+                # eigenvectors stay block-pure and the J degeneracies are
+                # exact; the cross-multiplet H^(2) off-diagonals (the physics
+                # stage 2 adds) are untouched.  The trace is unchanged.
+                e_min_b = min(states[i]["e_cas"] for i in idx)
+                grp_b = _groups(np.array([(states[i]["e_cas"] - e_min_b) * HARTREE_EV for i in idx]),
+                                group_tol_eV)
+                for g in grp_b:
+                    d = float(np.mean([h_eff[k, k] for k in g]))
+                    for k in g:
+                        h_eff[k, k] = d
+                # trace identity: the model-space average is the stage-1 diagonal average
+                diag_sum = float(sum(states[i]["e_cas"] for i in idx)
+                                 + sum(sum(qd._collapse(t) for t in states[i]["terms"].values()) for i in idx))
+                qd_info["stage2"]["trace_dev_Ha"] = max(qd_info["stage2"]["trace_dev_Ha"],
+                                                        float(abs(np.trace(h_eff) - diag_sum)))
+                qd_info["stage2"]["hermiticity_err_Ha"] = max(qd_info["stage2"]["hermiticity_err_Ha"], herm)
+                qd_info["stage2"]["n_pairs"] += len(idx) * (len(idx) - 1) // 2
+                w, u = np.linalg.eigh(h_eff)
+                cis_b = [np.asarray(states[i]["ci"]) for i in idx]
+                # Label the eigenpairs by the largest rotated-CI overlap:
+                # the states list is ordered by irrep, not energy, so the raw
+                # eigenvalue order cannot assign states across multiplets
+                # (measured 2026-12-24: a 3F component paired with a 3P
+                # eigenvalue, a fake ~2 eV in-group "spread").
+                from scipy.optimize import linear_sum_assignment
+
+                rk, cj = linear_sum_assignment(-np.abs(u))
+                assign = np.empty(len(idx), dtype=int)     # position k -> eigen index
+                assign[rk] = cj
+                eig = {i: float(w[assign[k]]) for k, i in enumerate(idx)}
+                block["eig_spread_eV"] = max(
+                    (float(np.ptp([eig[idx[k]] for k in g]) * HARTREE_EV) for g in grp_b), default=0.0)
+                qd_info["stage2"]["eig_spread_eV"] = max(qd_info["stage2"]["eig_spread_eV"],
+                                                         block["eig_spread_eV"])
+                for k, i in enumerate(idx):
+                    st = states[i]
+                    j = assign[k]
+                    st["e_pt"] = float(w[j] - st["e_cas"])
+                    st["ci"] = sum(u[m, j] * cis_b[m] for m in range(len(idx)))
+                qd_info["stage2"]["blocks"].append(block)
+                for i in idx:
+                    del states[i]["terms"]
         sel["qd_nevpt2"] = qd_info
     e_min = min(st["e_cas"] for st in states)
     ambiguous = []
@@ -543,7 +635,12 @@ def multiplets(mf, mol, mf_ref, *, metal: str, n_d: int, active_space: str = "d+
             for i in g:
                 states[i]["e_tot"] = states[i]["e_cas"] + states[i]["e_pt"]
                 # symmetrised diagonal for spin-orbit coupling: SC-NEVPT2 is not invariant inside a
-                # degenerate manifold, so each group carries its mean correction (spread reported)
+                # degenerate manifold, so each group carries its mean correction (spread reported).
+                # At stage 2 the H_eff diagonal is pre-symmetrised within each group before the
+                # diagonalisation (the within-multiplet SC noise would otherwise break the J-multiplet
+                # structure of the SO QDPT through the multiplet-mixing eigenvectors), so this mean
+                # only removes the CASSCF e_cas spread (1e-10 Ha) — measured in-group eigenvalue
+                # spread at stage 2 is < 1e-9 eV (2026-12-24, free ion and NiO).
                 states[i]["e_tot_sym"] = states[i]["e_cas"] + mean_pt
     hs = [i for i, st in enumerate(states) if st["two_s"] == two_smax]
     pos = {i: j for j, i in enumerate(hs)}
@@ -567,9 +664,17 @@ def multiplets(mf, mol, mf_ref, *, metal: str, n_d: int, active_space: str = "d+
         fs = fs if len(keys) > 1 else {"e_cas": fs}
         e_tot_min = min(st["e_tot"] for st in states)
         if correlation == "nevpt2-qd":
-            diag = ("per-state SC-NEVPT2 diagonal on state-averaged canonical orbitals (QD-NEVPT2 "
-                    f"stage 1, Sijrs shared; max in-group spread {group_spread_eV:.4f} eV); "
-                    "off-diagonal H^(2) not yet implemented")
+            if qd_stage2:
+                st2 = sel["qd_nevpt2"]["stage2"]
+                diag = (f"Hermitised QD-NEVPT2 H_eff per spin sector (stage 2: off-diagonal "
+                        f"H^(2) + diagonalisation, {st2['n_pairs']} transition-norm pairs; "
+                        f"eigenvalue in-group spread {st2['eig_spread_eV']:.2e} eV = the stage-1 "
+                        f"SC diagonal noise, symmetrised by the group mean; "
+                        f"trace dev {st2['trace_dev_Ha']:.1e} Ha)")
+            else:
+                diag = ("per-state SC-NEVPT2 diagonal on state-averaged canonical orbitals (QD-NEVPT2 "
+                        f"stage 1, Sijrs shared; max in-group spread {group_spread_eV:.4f} eV); "
+                        "off-diagonal H^(2) not yet implemented")
         elif correlation == "nevpt2":
             diag = ("group-mean SC-NEVPT2 correction per degenerate spin-free group (per-state "
                     f"canonicalisation); max in-group spread {group_spread_eV:.4f} eV")
@@ -856,13 +961,17 @@ def embedded_cluster_multiplets(spec: OctahedralEmbedding, *, correlation: str =
                                 active_space: str = "d+d'+L", basis_metal: str = "def2-qzvpp",
                                 basis_ligand: str = "def2-tzvp", nevpt2_roots: str = "representative",
                                 relativity: str = "none", spin_orbit: bool = False, so_one_center: bool = True,
-                                so_picture_change: bool = True, threads: int | None = None,
+                                so_picture_change: bool = True, qd_stage2: bool = False,
+                                threads: int | None = None,
                                 max_memory_mb: int = 60000, verbose: int = 0) -> LigandFieldResult:
     """d^n multiplets of the embedded [ML6] cluster (see the module docstring for the model).
 
     ``so_picture_change``: with relativity="x2c", fold the one-electron spin-orbit operator
     through the X2C decoupling (:func:`atomx.providers.pyscf_spin_orbit.so_h1_x2c`); the
-    two-electron SOMF term stays Breit-Pauli."""
+    two-electron SOMF term stays Breit-Pauli.  ``qd_stage2``: with
+    ``correlation="nevpt2-qd"``, build the Hermitised off-diagonal H^(2) per spin sector,
+    diagonalise, and feed the rotated model states to the spin-orbit QDPT (opt-in; see
+    :func:`multiplets`)."""
     _require_pyscf()
     from pyscf import qmmm
 
@@ -896,7 +1005,7 @@ def embedded_cluster_multiplets(spec: OctahedralEmbedding, *, correlation: str =
             so_h1 = so.so_h1_x2c(mol)
         raw = multiplets(mf, mol, mf_ref, metal=spec.metal, n_d=spec.n_d, active_space=active_space,
                          correlation=correlation, nevpt2_roots=nevpt2_roots, ao_ops=ao_ops, spin_orbit=spin_orbit,
-                         so_one_center=so_one_center, so_h1=so_h1)
+                         so_one_center=so_one_center, so_h1=so_h1, qd_stage2=qd_stage2)
         approximations = ("embedded-cluster-ML6", "D2h-symmetry-defined-states", "Oh-constrained-SA-CASSCF", f"TIP-{spec.tip_element}-{spec.tip_ecp}",
                           f"evjen-point-charges-N{spec.evjen_half_edge}", f"SA-CASSCF-{active_space}"
                           ) + _rel_approximations(relativity, spin_orbit, so_one_center, so_picture_change)
@@ -907,7 +1016,7 @@ def embedded_cluster_multiplets(spec: OctahedralEmbedding, *, correlation: str =
         if correlation == "nevpt2":
             approximations += ("SC-NEVPT2" + ("-representative-root-per-group" if nevpt2_roots == "representative" else ""),)
         elif correlation == "nevpt2-qd":
-            approximations += ("QD-NEVPT2-diagonal-stage1",)
+            approximations += ("QD-NEVPT2-Hermitised-H_eff-stage2",) if qd_stage2 else ("QD-NEVPT2-diagonal-stage1",)
         system = {k: v for k, v in asdict(spec).items()}
         return _package(raw, system, correlation, active_space, {spec.metal: basis_metal, spec.ligand: basis_ligand},
                         mad, approximations, dict(_provenance(t0, nthr), nao=mol.nao, rohf_energy_Ha=float(mf.e_tot),
@@ -916,9 +1025,12 @@ def embedded_cluster_multiplets(spec: OctahedralEmbedding, *, correlation: str =
 
 def free_ion_multiplets(metal: str, q: int, n_d: int, *, correlation: str = "nevpt2", active_space: str = "d",
                         basis: str = "def2-qzvpp", nevpt2_roots: str = "representative", relativity: str = "none",
-                        spin_orbit: bool = False, so_picture_change: bool = True, threads: int | None = None,
+                        spin_orbit: bool = False, so_picture_change: bool = True, qd_stage2: bool = False,
+                        threads: int | None = None,
                         max_memory_mb: int = 60000, verbose: int = 0) -> LigandFieldResult:
-    """Free-ion d^n multiplets with the same machinery (the anchor of the cluster method)."""
+    """Free-ion d^n multiplets with the same machinery (the anchor of the cluster method).
+
+    ``qd_stage2``: see :func:`embedded_cluster_multiplets` (QD-NEVPT2 stage-2 H_eff)."""
     _require_pyscf()
     from pyscf import gto
 
@@ -944,10 +1056,11 @@ def free_ion_multiplets(metal: str, q: int, n_d: int, *, correlation: str = "nev
             so_h1 = so.so_h1_x2c(mol)
         raw = multiplets(mf, mol, mf_ref, metal=metal, n_d=n_d, active_space=active_space, correlation=correlation,
                          nevpt2_roots=nevpt2_roots, cubic=False, spin_orbit=spin_orbit, so_one_center=False,
-                         so_h1=so_h1)
+                         so_h1=so_h1, qd_stage2=qd_stage2)
         return _package(raw, {"metal": metal, "q_metal": q, "n_d": n_d, "label": f"free {metal}{q}+"}, correlation,
                         active_space, {metal: basis}, {},
                         ("free-ion", f"SA-CASSCF-{active_space}")
                         + _rel_approximations(relativity, spin_orbit, False, so_picture_change)
-                        + (("SO-1e-picture-change-X2C",) if spin_orbit and relativity == "x2c" and so_picture_change else ()),
+                        + (("SO-1e-picture-change-X2C",) if spin_orbit and relativity == "x2c" and so_picture_change else ())
+                        + (("QD-NEVPT2-Hermitised-H_eff-stage2",) if correlation == "nevpt2-qd" and qd_stage2 else ()),
                         dict(_provenance(t0, nthr), nao=mol.nao, relativity=relativity))

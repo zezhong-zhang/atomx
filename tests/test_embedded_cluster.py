@@ -174,6 +174,35 @@ def test_nio_cluster_nevpt2_qd_d_common_canonical_states():
 
 
 @needs_pyscf
+@pytest.mark.slow
+def test_nio_cluster_nevpt2_qd2_d_hermitised_heff():
+    """QD-NEVPT2 stage 2 (def2-SVP): the Hermitised off-diagonal H^(2) is assembled per spin
+    sector, diagonalised, and the eigenpairs replace the per-state corrections (eigenpairs
+    matched to states by rotated-CI overlap, not raw eigenvalue order).  With the exact
+    normalised-superposition transition norms (2026-12-24 fix), the 3T1(F)-3T1(P) coupling
+    moves 3T1F -13.9 meV and 3T1P +13.9 meV from stage 1, cutting the Tanabe-Sugano fit
+    residuals 8x (3T1F -17.2 -> -2.2 meV, 3T1P +1.5 -> +0.2 meV; B 0.1362 -> 0.1371 eV) —
+    the defective transition-RDM norms (pre-fix) only reached -0.011 eV.  The
+    within-multiplet eigenvalue spread shrinks to 0.14 meV (was 0.73 meV) because the exact
+    norms are symmetric across the degenerate irreps; trace deviation and hermiticity error
+    are exactly 0."""
+    res = lf.d_d_excitations("NiO", method="nevpt2-qd-d", basis="fast", relativity="none",
+                             spin_orbit=False, threads=8, qd_stage2=True)
+    for g in res.groups[1:]:
+        assert sorted(x.split("#")[0] for x in g["irreps"]) == ["B1g", "B2g", "B3g"]
+        assert g["spread_eV"] < 5e-4    # measured 0.14 meV = stage-1 SC diagonal noise
+    assert res.ligand_field["E_3T2_eV"] == pytest.approx(1.1143, abs=2e-3)
+    assert res.ligand_field["E_3T1F_eV"] == pytest.approx(1.8771, abs=2e-3)
+    assert res.ligand_field["E_3T1P_eV"] == pytest.approx(3.5244, abs=2e-3)
+    assert res.ligand_field["residual_3T1F_eV"] == pytest.approx(-0.00225, abs=1e-3)
+    qd = res.provenance["active_selection"]["qd_nevpt2"]["stage2"]
+    assert qd["hermiticity_err_Ha"] < 1e-12
+    assert qd["trace_dev_Ha"] < 1e-9
+    assert qd["eig_spread_eV"] < 5e-4
+    assert res.provenance["active_selection"]["nevpt2_ambiguous_groups"] == []
+
+
+@needs_pyscf
 def test_nio_cluster_spin_orbit_fast_regression():
     """casscf-d + X2C + SOMF on the fast basis: the 3A2g ground state stays a Gamma5 triplet
     (double group), all spins of d8 enter (10 triplets x 3 + 15 singlets = 45 components)."""

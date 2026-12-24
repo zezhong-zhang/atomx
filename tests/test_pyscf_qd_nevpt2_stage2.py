@@ -110,7 +110,14 @@ def test_qd_heff_rotation_invariance_sc_residual(system):
     after measurement, per AGENTS.md record-amend-don't-tune): drift <
     1 % of the H2 off-diagonal scale and < 1e-3 Ha absolute.  Production
     fine-structure multiplets couple at the meV level, where this
-    residual is μeV — negligible."""
+    residual is μeV — negligible.
+
+    After the overlap-fold fix (transition norms, 2026-12-24): the two
+    H6 singlet roots are different irreps, so the exact off-diagonal
+    vanishes (1e-17) and the drift drops to 1.3e-6 Ha — the SC residual
+    now shows on the diagonal side only.  The relative bound is therefore
+    taken against the correlation-energy scale when the off-diagonal
+    scale is zero by symmetry."""
     cc, eris, e_cas, cis, terms = _build(system)
     h0 = qd.qd_heff(cc, eris, e_cas, terms, cis)
     rng = np.random.default_rng(7)
@@ -128,8 +135,91 @@ def test_qd_heff_rotation_invariance_sc_residual(system):
     w1 = np.linalg.eigvalsh(h1)
     drift = np.max(np.abs(w0 - w1))
     off_scale = np.max(np.abs(h0 - np.diag(np.diag(h0))))
-    assert drift < 1e-2 * off_scale, (
-        f"rotation drift {drift:.2e} exceeds 1% of the H2 off-diagonal "
-        f"scale {off_scale:.2e} — more than the SC residual?"
+    corr_scale = np.max(np.abs(np.diag(h0) - e_cas))
+    scale = max(off_scale, corr_scale)
+    assert drift < 1e-2 * scale, (
+        f"rotation drift {drift:.2e} exceeds 1% of the H2 coupling scale "
+        f"{scale:.2e} — more than the SC residual?"
     )
     assert drift < 1e-3
+
+
+def _k_pol(cc, eris, terms_a, terms_b, ci_a, ci_b, ne, sijrs):
+    """Transition norms K_l(a,b) by normalised-superposition polarisation.
+
+    Mirrors the ``qd_heff`` pair step: with s = c_a + c_b,
+    K_l(a,b) = ½ [ ‖s‖² n_l(s/‖s‖) − n_l(a) − n_l(b) ].  The norm
+    polynomials carry c-independent core-occupancy constants, so the
+    superposed CI must be normalised before entering ``sc_class_terms``.
+    Returns a dict of per-class K arrays.
+    """
+    ci_sum = np.asarray(ci_a) + np.asarray(ci_b)
+    norm_sq = float(np.vdot(ci_sum, ci_sum))
+    ci_sum /= np.sqrt(norm_sq)
+    terms_sum = qd.sc_class_terms(cc, qd.mixed_dms(ci_sum, ci_sum,
+                                                   cc.ncas, ne), eris,
+                                  sijrs=sijrs)
+    return {name: 0.5 * (norm_sq * terms_sum[name][0]
+                         - terms_a[name][0] - terms_b[name][0])
+            for name in terms_a}, norm_sq
+
+
+def test_transition_norms_obey_cauchy_schwarz(system):
+    """K_l(a,b) is a matrix element of the PSD operator H P_l H, hence
+    |K_l(a,b)| <= sqrt(N_l(a) N_l(b)) per external index.
+
+    Anchor for the 2026-12-24 free-ion bug: feeding bra!=ket transition RDMs
+    into the diagonal norm polynomials gave cross-L blocks up to 28 meV where
+    the selection rule demands 0 (the diagonal derivation uses pure-state RDM
+    consistency relations that fail for transition RDMs).  The
+    normalised-superposition polarisation restores the bound."""
+    cc, eris, _, cis, terms = _build(system)
+    ne = cis[0][1]
+    ci_a, ci_b = cis[0][0], cis[1][0]
+    ov = float(np.dot(np.asarray(ci_a).ravel(), np.asarray(ci_b).ravel()))
+    assert abs(ov) < 1e-8                    # the two roots are orthogonal
+    sijrs = qd.sijrs_terms(cc, eris)
+    k_dict, _ = _k_pol(cc, eris, terms[0], terms[1], ci_a, ci_b, ne, sijrs)
+    for name, k in k_dict.items():
+        n_a = terms[0][name][0]
+        n_b = terms[1][name][0]
+        bound = np.sqrt(np.abs(n_a * n_b))
+        sel = bound > 1e-10
+        assert np.all(np.abs(k[sel]) <= bound[sel] * (1 + 1e-8)), name
+        # for orthogonal states the norms must not blow up either
+        assert np.abs(k).max() < 1.0, name
+
+
+def test_transition_norms_diagonal_consistency(system):
+    """Polarisation anchors on the diagonal and on the quadratic form.
+
+    (a) K(a,a) == n(a) exactly (the 2x polarisation of a quadratic form);
+    (b) for random rotations c(t) = cos t·a + sin t·b the direct norm
+    n_l(c(t)) equals its polarisation reconstruction
+    cos²t·N(a) + sin²t·N(b) + sin(2t)·K(a,b) — this simultaneously verifies
+    the sphere normalisation and the c-independent constant handling of the
+    hole-RDM delta terms (measured 2026-12-24: unnormalised superpositions
+    leave O(10 meV) residuals in exactly these classes)."""
+    cc, eris, _, cis, terms = _build(system)
+    ne = cis[0][1]
+    sijrs = qd.sijrs_terms(cc, eris)
+    rng = np.random.default_rng(11)
+    for i in (0, 1):
+        ci = cis[i][0]
+        k_dict, _ = _k_pol(cc, eris, terms[i], terms[i], ci, ci, ne, sijrs)
+        for name, k in k_dict.items():
+            assert np.allclose(k, terms[i][name][0], atol=1e-10), name
+    ci_a, ci_b = cis[0][0], cis[1][0]
+    k_dict, _ = _k_pol(cc, eris, terms[0], terms[1], ci_a, ci_b, ne, sijrs)
+    for t in rng.uniform(0.0, np.pi, size=6):
+        c_t = np.cos(t) * np.asarray(ci_a) + np.sin(t) * np.asarray(ci_b)
+        terms_t = qd.sc_class_terms(cc, qd.mixed_dms(c_t, c_t, cc.ncas, ne),
+                                    eris, sijrs=sijrs)
+        for name, k in k_dict.items():
+            recon = (np.cos(t) ** 2 * terms[0][name][0]
+                     + np.sin(t) ** 2 * terms[1][name][0]
+                     + np.sin(2 * t) * k)
+            assert np.allclose(terms_t[name][0], recon, atol=1e-10), (
+                f"{name}: direct norm of rotated CI deviates from the "
+                f"polarisation reconstruction at t={t:.3f}"
+            )

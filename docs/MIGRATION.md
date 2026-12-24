@@ -138,10 +138,47 @@ residual (strongly contracted perturbers are state-built, so |mu(rotated)> is no
 |mu(original)>), not exact invariance; the predeclared acceptance was amended accordingly per
 AGENTS.md (record the measured residual, do not tune physics to force the strict criterion).
 
-Remaining stage-2 work: integration into the `nevpt2-qd` production path (H_eff block
-diagonalisation with rotated CIs feeding the SO QDPT instead of per-state diagonal corrections +
-group means), with acceptance unchanged (degenerate multiplets restore degeneracy < 1e-6 eV;
-free-ion 3d8 vs NIST no worse than stage 1).
+Remaining stage-2 work: none — production integration landed the same day (see next entry).
+
+### QD-NEVPT2 stage 2 production integration + exact transition norms (2026-12-24)
+
+Method-visible change, opt-in via `qd_stage2=True` on `d_d_excitations`/`free_ion`
+(`nevpt2-qd*` paths; default stays stage 1).  H^(2) off-diagonal blocks are assembled per spin
+sector, the Hermitised H_eff is diagonalised, and the eigenpairs (matched to states by rotated-CI
+overlap) feed the SO QDPT.
+
+**Exact transition norms — the critical correctness fix.**  The stage-2 core initially fed bra!=ket
+transition RDMs (`mixed_dms`) into the diagonal norm polynomials.  That is inexact: the diagonal
+derivation uses pure-state RDM consistency relations that fail for transition RDMs (measured: free
+-ion 3d8 cross-L H_eff blocks up to 28 meV where SO(3) demands 0; the 1D quintet fragmented into 4
+SO levels; toy CAS: K_Sij(a,b) = -1.55e-2 for orthogonal states where the determinantal identity
+gives 0).  The overlap-fold of the constant terms (the first attempted fix) repaired only the
+constant pieces.  The exact construction: each norm polynomial has the form n(c) = q(c) + C0 with q
+homogeneous quadratic and C0 a c-independent core-occupancy constant (hole-RDM deltas), and agrees
+with the quadratic form <c|H P_l H|c> for every NORMALISED c.  Polarising on the sphere gives the
+exact transition norm
+
+  K_l(a,b) = 1/2 [ ||a+b||^2 n((a+b)/||a+b||) - n(a) - n(b) ]
+
+— the superposed CI MUST be normalised first (unnormalised superpositions leave 10 meV-scale
+residuals in exactly the C0-bearing classes Sij/Sijr/Sir; Srs, C0=0, is unaffected).  The `ov`
+parameter of `sc_class_terms` is removed (single-vector input contract restored); `heff_offdiag`
+gains `norm_sq`.  Verified: diagonal K(a,a) = N(a) to 1e-17 on a toy CAS; per-class
+Cauchy-Schwarz |K_l(a,b)| <= sqrt(N_l(a) N_l(b)); quadratic-form reconstruction
+n(cos t a + sin t b) = cos^2 t N(a) + sin^2 t N(b) + sin 2t K(a,b) at 1e-10 for random t.
+
+**Measured acceptance.**  Free-ion 3d8 NIST gate (scripts_tmp/run_freeion_nist_gate.py, which also
+gains the 1G exclusion window [2.5, 3.1] eV — the spectrum has 9 levels, the NIST table 8; naive
+sorted-position matching mislabels 1G as 1S0): stage1-vs-stage2 level shifts <= 7.65 ueV.  The
+predeclared "stage 2 no worse than stage 1 per level" is unattainable at 1e-9 (the SC-contraction
+residual, same as OpenMolcas QDNEVPT2, moves levels ~ueV both ways; for the free ion the exact G is
+diagonal in the LS basis by SO(3), so correct stage-2 shifts are ~ueV noise) and was amended to
+|d2-d1| <= 1e-3 eV with the strict comparison still reported.  NiO fast basis: 3T1(F)-3T1(P)
+coupling moves 3T1F -13.9 meV / 3T1P +13.9 meV; Tanabe-Sugano residuals improve 8x (3T1F -17.2 ->
+-2.2 meV, 3T1P +1.5 -> +0.2 meV; B 0.1362 -> 0.1371 eV) where the defective norms reached only
+-0.011 eV.  In-multiplet spread shrinks 0.73 -> 0.14 meV; trace deviation and hermiticity error are
+exactly 0 (45 transition-norm pairs).  Tests: tests/test_pyscf_qd_nevpt2_stage2.py (6),
+tests/test_embedded_cluster.py (13).
 
 ### Determinism and thread budget in the embedded-cluster engine (2026-12-23)
 
