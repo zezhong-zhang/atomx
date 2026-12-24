@@ -388,4 +388,24 @@ def breit_provenance(result) -> Dict:
     return dict(result.solver_diagnostics.get("_breit_provenance") or {})
 
 
-__all__ = ["CorrectionStack", "breit_provenance", "finalize_with_corrections"]
+def per_orbital_shifts(result) -> Dict[str, Dict[str, float]]:
+    """``{correction_name: {orbital_label: shift_Ha}}`` of a finalized result.
+
+    Public read seam for the per-orbital breakdowns that
+    :func:`finalize_with_corrections` stores on
+    ``result._correction_results`` (itself serialized by
+    ``atomx.io.results``).  Corrections without a per-orbital breakdown
+    (e.g. Uehling VP, which currently reports only a total) simply do
+    not appear.  Empty dict when the result was not finalized with a
+    stack.
+    """
+    applied = getattr(result, "_correction_results", None)
+    if not applied:
+        return {}
+    return {name: dict(cr.per_orbital)
+            for name, cr in applied.items()
+            if not name.startswith("_") and cr.per_orbital}
+
+
+__all__ = ["CorrectionStack", "breit_provenance", "finalize_with_corrections",
+           "per_orbital_shifts"]

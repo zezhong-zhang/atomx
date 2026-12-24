@@ -269,3 +269,54 @@ def test_A11_decoupled_second_shell_reproduces_one_shell():
     e2 = np.linalg.eigvalsh(H2)[:6]
     shift = 10 * np.mean(np.real(np.diag(par2.h_L2)))      # energy of the filled second shell
     assert np.allclose(e2 - shift, e1, atol=1e-9)
+
+
+# ---------------------------------------------------------------------------
+# QED wiring (task: screened SE+VP in the L-edge production path)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.slow
+class TestQEDWiring:
+    """dirac_fock_ion(qed=True) records screened SE+VP per orbital; the
+    Delta-SCF zeta_2p with QED moves by the per-orbital Lamb difference.
+
+    Predeclared acceptance (2026-12-24): on Sc-like (Z=21, n_d=1,
+    cheap basis; n_d=0 ions skip the initial-config solve by design,
+    so the d0 initial legitimately carries no QED fields)
+    (i) qed_shifts carries 2p1/2 and 2p3/2 with a negative 2p1/2 SE,
+    (ii) qed=False leaves the dataclass at its defaults (backward compat),
+    (iii) zeta_p(dscf_breit_qed) − zeta_p(dscf_breit) is positive and
+    within [0.3, 3]x (2/3)|SE(2p1/2) − SE(2p3/2)| from the per-orbital
+    breakdown (VP per-orbital and relaxation account for the slack).
+    Reference (production Ni Z=28 n_d=8, ns=120): 2p1/2 SE −15.4 meV,
+    2p3/2 SE +34.5 meV, edge QED shift +8 meV, zeta_2p shift ~+30 meV —
+    recorded in dirac_fock_ion's docstring and docs/MIGRATION.md.
+    """
+
+    def test_qed_shifts_recorded_per_orbital(self):
+        ion = ai.dirac_fock_ion(21, 1, ns=50, qed=True)
+        for cfg in (ion.initial, ion.final):
+            assert cfg.qed_shifts, f"{cfg.config}: no per-orbital QED shifts"
+            assert cfg.qed_total is not None and abs(cfg.qed_total) < 200.0
+        se = ion.final.qed_shifts
+        assert "2p1/2" in se and "2p3/2" in se
+        assert se["2p1/2"] < 0.0, f"2p1/2 Lamb shift must be negative, got {se['2p1/2']} eV"
+        assert ion.provenance["qed"] is True
+
+    def test_qed_off_leaves_defaults(self):
+        ion = ai.dirac_fock_ion(21, 1, ns=50, qed=False)
+        assert ion.initial.qed_shifts == {} and ion.initial.qed_total is None
+        assert ion.final.qed_shifts == {} and ion.final.qed_total is None
+        assert ion.provenance["qed"] is False
+
+    def test_zeta_qed_moves_by_lamb_difference(self):
+        ion_q = ai.dirac_fock_ion(21, 1, ns=50, qed=True, zeta_p_method="dscf_breit_qed")
+        ion_0 = ai.dirac_fock_ion(21, 1, ns=50, qed=False, zeta_p_method="dscf_breit")
+        dzeta = ion_q.final.zeta_p - ion_0.final.zeta_p
+        se = ion_q.final.qed_shifts
+        expected = (2.0 / 3.0) * abs(se["2p1/2"] - se["2p3/2"]) * 1e3  # meV
+        assert 0.0 < dzeta * 1e3 < 3.0 * expected, (
+            f"zeta QED shift {dzeta*1e3:.2f} meV outside (0, 3x] of the "
+            f"per-orbital Lamb estimate {expected:.2f} meV"
+        )
+        assert dzeta * 1e3 > 0.3 * expected

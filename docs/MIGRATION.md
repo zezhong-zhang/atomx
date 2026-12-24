@@ -5,6 +5,30 @@ is `atomx.__version__` (`src/atomx/__init__.py`); see `CHANGELOG.md` for the
 per-version summary.
 ## Unreleased
 
+### Screened SE+VP wired into the L-edge XAS atomic path (2026-12-24)
+
+New capability (opt-in).  `embedding.charge_transfer_multiplet.dirac_fock_ion` and
+`delta_scf_2p_splitting` accept `qed=True`, solving both the ``[Ar] 3d^n`` initial and
+``2p5 3d^(n+1)`` final configurations with the screened local self-energy
+(`auto` → Mohr expectation-ratio screening for Z ≤ 36) plus Uehling vacuum polarization,
+and recording per-orbital and total SE+VP shifts in eV on the new
+``ConfigIntegrals.qed_shifts`` / ``qed_total`` fields.  A new
+``zeta_p_method="dscf_breit_qed"`` carries QED into the relaxed 2p1/2–2p3/2 splitting
+(ζ_2p).  The per-orbital read seam is the new public
+``atomx.corrections.stack.per_orbital_shifts(result)`` (backs onto the serialized
+``_correction_results`` channel).
+
+Measured (production Ni L-edge ion, Z = 28, n_d = 8, point nucleus, ns = 120):
+2p1/2 SE −15.4 meV, 2p3/2 SE +34.5 meV (screened; unscreened Mohr 2p1/2 = −18.2 meV),
+VP total −1062 meV; QED correction to the 2p6 3d8 → 2p5 3d9 edge ≈ **+8 meV**, to
+ζ_2p ≈ **+33 meV**.  QED runtime overhead ≈ +16 %.  Test anchor (Z = 21, n_d = 1):
+Δζ(QED) = 10.65 meV vs the per-orbital Lamb estimate 10.34 meV (ratio 1.03,
+predeclared band [0.3, 3]×).  Default remains `qed=False`: the shift changes published
+spectra at the 10–30 meV level, so flipping the default is bound to a scoreboard
+refresh, not done silently.  Known limits: Uehling VP reports only a configuration
+total (no per-orbital breakdown), and d0 ions skip the initial-config solve by design
+(its `qed_*` fields stay at defaults).
+
 ### FG magnetic form factor Φ_g + high-frequency cutoff fix (2026-12-24)
 
 Behaviour change (accuracy).  The `flambaum_ginges` self-energy backend now includes the

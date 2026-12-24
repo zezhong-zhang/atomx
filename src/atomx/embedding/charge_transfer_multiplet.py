@@ -74,6 +74,14 @@ class ConfigIntegrals:
     r_dp_a0: float | None = None
     zeta_p_koopmans: float | None = None
     spreads: dict = field(default_factory=dict)
+    # QED (screened local SE + Uehling VP), present when the ion is
+    # built with qed=True.  ``qed_shifts`` maps orbital label -> SE+VP
+    # shift in eV per electron (VP contributes only where the backend
+    # resolves it per orbital); ``qed_total`` is the configuration
+    # total SE+VP in eV (occupation-weighted, includes VP even when
+    # its per-orbital breakdown is unavailable).
+    qed_shifts: dict = field(default_factory=dict)
+    qed_total: float | None = None
 
 
 @dataclass(frozen=True)
@@ -115,11 +123,16 @@ def _pinned_2p_half(occ_2p_half: int):
         jj.generate_jj_average = orig
 
 
-def delta_scf_2p_splitting(Z: int, n_d: int, *, breit: bool = True, ns: int = 120, r_max: float = 60.0,
+def delta_scf_2p_splitting(Z: int, n_d: int, *, breit: bool = True, qed: bool = False,
+                           ns: int = 120, r_max: float = 60.0,
                            max_iter: int = 150) -> float:
     """E(2p1/2 hole) - E(2p3/2 hole) in eV for 2p5 3d^(n+1) at charge Z-18-n (separate SCF each).
 
     Relaxed (Delta-SCF) and, by default, with the Breit interaction.  1.5 zeta_2p in LS terms.
+    ``qed=True`` adds the screened local self-energy (Mohr tables scaled by the
+    exact point-Coulomb expectation ratio for Z <= 36) and the Uehling vacuum
+    polarization to each solve — the Lamb part shifts 2p1/2 and 2p3/2
+    differently and therefore moves the L3-L2 splitting by O(10 meV) at 3d ions.
     """
     from atomx import Atom, Basis
     from atomx.methods.dirac_fock import DiracFock
@@ -130,20 +143,55 @@ def delta_scf_2p_splitting(Z: int, n_d: int, *, breit: bool = True, ns: int = 12
     for occ in (1, 2):
         with _pinned_2p_half(occ):
             atom = Atom(Z, config=cfg, charge=Z - 18 - n_d, engine="bspline", basis=Basis(ns=ns, ks=11, r_max=r_max))
-            res = atom.solve(DiracFock(nuclear=NuclearModel.POINT, breit=breit), max_iter=max_iter).result
+            res = atom.solve(DiracFock(nuclear=NuclearModel.POINT, breit=breit, qed=qed), max_iter=max_iter).result
         if not res.converged:
             raise RuntimeError(f"Delta-SCF 2p hole (2p1/2 occ {occ}) did not converge for Z={Z}")
         e[occ] = res.total_energy
     return (e[1] - e[2]) * HARTREE_EV
 
 
+def _qed_breakdown(res) -> tuple[dict, float]:
+    """Per-orbital (eV) and total (eV) SE+VP shifts from a finalized result.
+
+    VP backends that only report a total contribute to the total but not
+    to the per-orbital map; the provenance string of the source
+    correction records which backend resolved what.
+    """
+    from atomx.corrections.stack import per_orbital_shifts
+
+    per: dict[str, float] = {}
+    total_ev = 0.0
+    for name, shifts in per_orbital_shifts(res).items():
+        if not (name.startswith("self_energy") or name.endswith("_vp")):
+            continue
+        for label, shift_ha in shifts.items():
+            per[label] = per.get(label, 0.0) + shift_ha * HARTREE_EV
+    comps = res.energy_components
+    for key in ("E_SE", "E_VP", "E_WK"):
+        if key in comps:
+            total_ev += comps[key] * HARTREE_EV
+    return per, total_ev
+
+
 def dirac_fock_ion(Z: int, n_d: int, *, ns: int = 120, r_max: float = 60.0, max_iter: int = 120,
-                   zeta_p_method: str = "dscf_breit") -> IonIntegrals:
+                   zeta_p_method: str = "dscf_breit", qed: bool = False) -> IonIntegrals:
     """DF integrals of ``[Ar-core] 3d^n`` and ``2p5 3d^(n+1)`` for a 3d ion (same charge).
 
     ``zeta_p_method``: "dscf_breit" (default) takes zeta_2p = (2/3) x the relaxed Delta-SCF
-    2p1/2-2p3/2 splitting with the Breit interaction; "koopmans" uses the orbital-energy
-    splitting of the configuration average (larger by 4-7 % for Ti-Cu, see docs).
+    2p1/2-2p3/2 splitting with the Breit interaction; "dscf_breit_qed" additionally includes
+    screened local QED in the Delta-SCF (see ``delta_scf_2p_splitting(qed=True)``);
+    "koopmans" uses the orbital-energy splitting of the configuration average
+    (larger by 4-7 % for Ti-Cu, see docs).
+
+    ``qed=True`` solves both configurations with the screened local self-energy
+    (Mohr expectation-ratio screening for Z <= 36) plus Uehling vacuum polarization
+    and records per-orbital and total SE+VP shifts in eV on the corresponding
+    ``ConfigIntegrals`` (``qed_shifts`` / ``qed_total``).  Measured for the Ni
+    L-edge ion (Z = 28, n_d = 8, point nucleus, ns = 120): 2p1/2 SE -15.4 meV,
+    2p3/2 SE +34.5 meV (screened), VP total -1062 meV; the QED correction to the
+    2p6 3d8 -> 2p5 3d9 edge is ~+8 meV and to zeta_2p ~+30 meV.  Default off:
+    enabling QED changes published spectra at the 10-30 meV level, so the flip is
+    made together with a scoreboard refresh, not silently here.
     """
     from atomx import Atom, Basis
     from atomx.methods.dirac_fock import DiracFock
@@ -157,7 +205,7 @@ def dirac_fock_ion(Z: int, n_d: int, *, ns: int = 120, r_max: float = 60.0, max_
 
     def solve(cfg: str):
         atom = Atom(Z, config=cfg, charge=charge, engine="bspline", basis=Basis(ns=ns, ks=11, r_max=r_max))
-        res = atom.solve(DiracFock(nuclear=NuclearModel.POINT), max_iter=max_iter).result
+        res = atom.solve(DiracFock(nuclear=NuclearModel.POINT, qed=qed), max_iter=max_iter).result
         if not res.converged:
             raise RuntimeError(f"Dirac-Fock did not converge for Z={Z} {cfg}")
         return res
@@ -191,6 +239,10 @@ def dirac_fock_ion(Z: int, n_d: int, *, ns: int = 120, r_max: float = 60.0, max_
             out["G3pd"], out["spreads"]["G3pd"] = wavg(pairs, lambda P1, Q1, P2, Q2, k: compute_slater_gk(P1, Q1, P2, Q2, bsp, k), 3)
             r = [(radial_eL(*a, *b, bsp, L=1), wa * wb) for (a, wa), (b, wb) in pairs]
             out["r_dp_a0"] = abs(sum(v * g for v, g in r) / sum(g for _, g in r))
+        if qed:
+            per, total = _qed_breakdown(res)
+            out["qed_shifts"] = per
+            out["qed_total"] = total
         return ConfigIntegrals(**out)
 
     base = "1s2 2s2 2p6 3s2 3p6"
@@ -202,13 +254,16 @@ def dirac_fock_ion(Z: int, n_d: int, *, ns: int = 120, r_max: float = 60.0, max_
     fin = dataclasses.replace(fin, zeta_p_koopmans=fin.zeta_p)
     if zeta_p_method == "dscf_breit":
         fin = dataclasses.replace(fin, zeta_p=delta_scf_2p_splitting(Z, n_d, ns=ns, r_max=r_max) / 1.5)
+    elif zeta_p_method == "dscf_breit_qed":
+        fin = dataclasses.replace(fin, zeta_p=delta_scf_2p_splitting(Z, n_d, qed=True, ns=ns, r_max=r_max) / 1.5)
     elif zeta_p_method != "koopmans":
         raise ValueError(f"unknown zeta_p_method {zeta_p_method!r}")
     return IonIntegrals(Z=Z, n_d=n_d, charge=charge, initial=ini, final=fin,
                         provenance={"method": "Dirac-Fock (atomx bspline), point nucleus",
                                     "basis": {"ns": ns, "ks": 11, "r_max": r_max},
                                     "averaging": "jj-degeneracy-weighted LS integrals",
-                                    "zeta_p": zeta_p_method})
+                                    "zeta_p": zeta_p_method,
+                                    "qed": qed})
 
 
 # --------------------------------------------------------------- angular algebra
