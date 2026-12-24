@@ -383,7 +383,8 @@ def _oh_constrain(mc, mol, ao_ops) -> None:
 def multiplets(mf, mol, mf_ref, *, metal: str, n_d: int, active_space: str = "d+d'+L",
                correlation: str = "nevpt2", nevpt2_roots: str = "representative", group_tol_eV: float = 1e-3,
                conv_tol: float = 1e-9, cubic: bool = True, ao_ops: list[np.ndarray] | None = None,
-               spin_orbit: bool = False, so_one_center: bool = True) -> dict:
+               spin_orbit: bool = False, so_one_center: bool = True,
+               so_h1: np.ndarray | None = None) -> dict:
     """Symmetry-defined d^n multiplets: SA-CASSCF (+ SC-NEVPT2) on a converged high-spin ROHF.
 
     ``mf``/``mol`` carry D2h symmetry (metal = atom 0 at the origin); ``mf_ref`` is the same
@@ -558,7 +559,7 @@ def multiplets(mf, mol, mf_ref, *, metal: str, n_d: int, active_space: str = "d+
         from atomx.providers import pyscf_spin_orbit as so
 
         t_so = time.time()
-        m_ao = so.somf_ao(mol, mc.make_rdm1(), one_center_atom=0 if so_one_center else None)
+        m_ao = so.somf_ao(mol, mc.make_rdm1(), one_center_atom=0 if so_one_center else None, h1=so_h1)
         c_act = mo[:, mc.ncore:mc.ncore + ncas]
         w = so.active_so_integrals(m_ao, c_act)
         keys = ("e_cas", "e_tot_sym") if correlation in ("nevpt2", "nevpt2-qd") else ("e_cas",)
@@ -835,13 +836,16 @@ def _ref_scf(mf_sym, mol_nosym, wrap=None):
     return mf
 
 
-def _rel_approximations(relativity: str, spin_orbit: bool, one_center: bool) -> tuple[str, ...]:
+def _rel_approximations(relativity: str, spin_orbit: bool, one_center: bool,
+                        picture_change: bool = True) -> tuple[str, ...]:
     out = ("scalar-relativistic sfX2C-1e (point charges non-relativistic)" if relativity == "x2c"
            else "non-relativistic",)
     if spin_orbit:
+        pc = ", one-electron picture change (X2C fold)" if (relativity == "x2c" and picture_change) \
+            else (", picture change not applied" if relativity == "x2c" else "")
         out += ("spin-orbit: Breit-Pauli SOMF (SSO+SOO) quasi-degenerate over all spins of d^n"
                 + (", two-electron term one-centre (metal)" if one_center else "")
-                + (", picture change not applied" if relativity == "x2c" else ""),
+                + pc,
                 "orbitals: average of configuration over all spins")
     else:
         out += ("no spin-orbit",)
@@ -852,9 +856,13 @@ def embedded_cluster_multiplets(spec: OctahedralEmbedding, *, correlation: str =
                                 active_space: str = "d+d'+L", basis_metal: str = "def2-qzvpp",
                                 basis_ligand: str = "def2-tzvp", nevpt2_roots: str = "representative",
                                 relativity: str = "none", spin_orbit: bool = False, so_one_center: bool = True,
-                                threads: int | None = None, max_memory_mb: int = 60000,
-                                verbose: int = 0) -> LigandFieldResult:
-    """d^n multiplets of the embedded [ML6] cluster (see the module docstring for the model)."""
+                                so_picture_change: bool = True, threads: int | None = None,
+                                max_memory_mb: int = 60000, verbose: int = 0) -> LigandFieldResult:
+    """d^n multiplets of the embedded [ML6] cluster (see the module docstring for the model).
+
+    ``so_picture_change``: with relativity="x2c", fold the one-electron spin-orbit operator
+    through the X2C decoupling (:func:`atomx.providers.pyscf_spin_orbit.so_h1_x2c`); the
+    two-electron SOMF term stays Breit-Pauli."""
     _require_pyscf()
     from pyscf import qmmm
 
@@ -881,14 +889,21 @@ def embedded_cluster_multiplets(spec: OctahedralEmbedding, *, correlation: str =
         if not mf.converged:
             raise ProviderContractError("embedded ROHF did not converge")
         mf_ref = _ref_scf(mf, mol0, lambda m: qmmm.mm_charge(_scf(m.mol, relativity, hcore), xyz, q))
+        so_h1 = None
+        if spin_orbit and relativity == "x2c" and so_picture_change:
+            from atomx.providers import pyscf_spin_orbit as so
+
+            so_h1 = so.so_h1_x2c(mol)
         raw = multiplets(mf, mol, mf_ref, metal=spec.metal, n_d=spec.n_d, active_space=active_space,
                          correlation=correlation, nevpt2_roots=nevpt2_roots, ao_ops=ao_ops, spin_orbit=spin_orbit,
-                         so_one_center=so_one_center)
+                         so_one_center=so_one_center, so_h1=so_h1)
         approximations = ("embedded-cluster-ML6", "D2h-symmetry-defined-states", "Oh-constrained-SA-CASSCF", f"TIP-{spec.tip_element}-{spec.tip_ecp}",
                           f"evjen-point-charges-N{spec.evjen_half_edge}", f"SA-CASSCF-{active_space}"
-                          ) + _rel_approximations(relativity, spin_orbit, so_one_center)
+                          ) + _rel_approximations(relativity, spin_orbit, so_one_center, so_picture_change)
         if relativity == "x2c" and not all(b.lower().startswith("ano-rcc") for b in (basis_metal, basis_ligand)):
             approximations += ("X2C with a non-relativistically contracted basis",)
+        if relativity == "x2c" and spin_orbit and so_picture_change:
+            approximations += ("SO-1e-picture-change-X2C",)
         if correlation == "nevpt2":
             approximations += ("SC-NEVPT2" + ("-representative-root-per-group" if nevpt2_roots == "representative" else ""),)
         elif correlation == "nevpt2-qd":
@@ -901,8 +916,8 @@ def embedded_cluster_multiplets(spec: OctahedralEmbedding, *, correlation: str =
 
 def free_ion_multiplets(metal: str, q: int, n_d: int, *, correlation: str = "nevpt2", active_space: str = "d",
                         basis: str = "def2-qzvpp", nevpt2_roots: str = "representative", relativity: str = "none",
-                        spin_orbit: bool = False, threads: int | None = None, max_memory_mb: int = 60000,
-                        verbose: int = 0) -> LigandFieldResult:
+                        spin_orbit: bool = False, so_picture_change: bool = True, threads: int | None = None,
+                        max_memory_mb: int = 60000, verbose: int = 0) -> LigandFieldResult:
     """Free-ion d^n multiplets with the same machinery (the anchor of the cluster method)."""
     _require_pyscf()
     from pyscf import gto
@@ -922,9 +937,17 @@ def free_ion_multiplets(metal: str, q: int, n_d: int, *, correlation: str = "nev
         if not mf.converged:
             raise ProviderContractError("free-ion ROHF did not converge")
         mf_ref = _ref_scf(mf, mol0, lambda m: _scf(m.mol, relativity, hcore))
+        so_h1 = None
+        if spin_orbit and relativity == "x2c" and so_picture_change:
+            from atomx.providers import pyscf_spin_orbit as so
+
+            so_h1 = so.so_h1_x2c(mol)
         raw = multiplets(mf, mol, mf_ref, metal=metal, n_d=n_d, active_space=active_space, correlation=correlation,
-                         nevpt2_roots=nevpt2_roots, cubic=False, spin_orbit=spin_orbit, so_one_center=False)
+                         nevpt2_roots=nevpt2_roots, cubic=False, spin_orbit=spin_orbit, so_one_center=False,
+                         so_h1=so_h1)
         return _package(raw, {"metal": metal, "q_metal": q, "n_d": n_d, "label": f"free {metal}{q}+"}, correlation,
                         active_space, {metal: basis}, {},
-                        ("free-ion", f"SA-CASSCF-{active_space}") + _rel_approximations(relativity, spin_orbit, False),
+                        ("free-ion", f"SA-CASSCF-{active_space}")
+                        + _rel_approximations(relativity, spin_orbit, False, so_picture_change)
+                        + (("SO-1e-picture-change-X2C",) if spin_orbit and relativity == "x2c" and so_picture_change else ()),
                         dict(_provenance(t0, nthr), nao=mol.nao, relativity=relativity))

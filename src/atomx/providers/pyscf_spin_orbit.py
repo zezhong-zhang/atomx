@@ -22,6 +22,15 @@ determinant SO-CI in tests/test_spin_orbit.py).
 Approximations, declared at the consumer: Breit-Pauli operator (with scalar-relativistic X2C
 orbitals there is a picture-change error, small for valence 3d); optional one-centre restriction
 of the two-electron SOMF term to one atom; external point charges do not enter h1_k.
+
+The one-electron picture-change correction under X2C (:func:`so_h1_x2c`): the full 2-component
+X2C-1e Hamiltonian of PySCF's SpinOrbitalX2CHelper already folds the spin-dependent part of
+sigma.p V sigma.p through the exact-decoupling matrix, so its alpha-beta and alpha-alpha blocks
+ARE the Dirac-Pauli one-electron SO operator with picture change; the scalar part agrees with
+the spin-free X2C hcore by construction.  The two-electron SOMF term keeps the Breit-Pauli form
+(no two-electron picture change; no AMFI in PySCF - the residual is second order for valence 3d).
+ECP centres (scalar LANL2DZ TIPs) contribute no SO term; the decoupling runs on the ECP-stripped
+copy of the Mole (same AO basis, basis-free ECP centres carry no functions).
 """
 from __future__ import annotations
 
@@ -30,16 +39,68 @@ import numpy as np
 ALPHA = 1.0 / 137.035999084
 
 
-def somf_ao(mol, dm, *, one_center_atom: int | None = None) -> np.ndarray:
+def so_h1_x2c(mol) -> np.ndarray:
+    """One-electron SO matrices with the X2C picture-change fold, (3, nao, nao).
+
+    Real antisymmetric, in the same units as ``int1e_pnucxp``: the physical
+    operator is ``1j * ALPHA**2/2 * m`` (identical convention to the
+    ``h1`` branch of :func:`somf_ao`, so the fold's 1/c^2 is *not* reapplied).
+
+    The 2-component hcore expands as ``H = hs I + hx sx + hy sy + hz sz`` with the
+    full Pauli matrices (eigenvalues +/-1), while the ``int1e_pnucxp`` convention
+    pairs the spatial matrices with spin-1/2 operators ``s = sigma/2``; the
+    hydrogenic 3d zeta anchor (X2C/Dirac - 1 = 0.000 at Z = 2..28) requires the
+    returned matrices to be doubled so that ``1j * ALPHA**2/2 * m`` reproduces the
+    same matrix elements as the Breit-Pauli operator.
+
+    PySCF's SpinOrbitalX2CHelper refuses ECP molecules; ECP centres are stripped
+    for the decoupling (they carry no basis functions after the tight-s removal,
+    so the AO space is unchanged; their scalar ECP contribution stays in the
+    scalar hcore, which is built separately by the same ghost trick).
+    """
+    from pyscf.x2c import x2c as x2c_mod
+
+    if mol.has_ecp():
+        ghost = mol.copy()
+        ghost.ecp = {}
+        ghost.build(False, False)
+        # build() only repopulates _ecp when self.ecp is non-empty; the copied
+        # _ecpbas array survives, and has_ecp() checks _ecpbas, so clear it explicitly.
+        ghost._ecpbas = ghost._ecpbas[:0]
+        if ghost.has_ecp() or ghost.nao != mol.nao or not np.allclose(ghost.intor("int1e_ovlp"), mol.intor("int1e_ovlp"), atol=1e-12):
+            raise ValueError("ECP-stripped copy does not reproduce the AO basis")
+    else:
+        ghost = mol
+    h1 = np.asarray(x2c_mod.SpinOrbitalX2CHelper(ghost).get_hcore(ghost))
+    n = ghost.nao
+    if h1.shape != (2 * n, 2 * n):
+        raise ValueError(f"unexpected 2-component hcore shape {h1.shape}")
+    a, b = h1[:n, :n], h1[:n, n:]
+    c, d = h1[n:, :n], h1[n:, n:]
+    # h1 = hs I + hx sx + hy sy + hz sz  ->  hz = (a-d)/2, hx = (b+c)/2, hy = i(b-c)/2
+    m = np.array([-0.5j * (b + c), 0.5 * (b - c), -0.5j * (a - d)]).real
+    asym = abs(m + m.transpose(0, 2, 1)).max()
+    if asym > 1e-6 * max(1e-300, abs(m).max()):
+        raise ValueError(f"extracted X2C spin-orbit matrices are not antisymmetric ({asym:.2e})")
+    # factor 2: full-Pauli expansion vs the spin-1/2 convention shared with
+    # int1e_pnucxp (anchored on the hydrogenic 3d zeta, see docstring).
+    return 2.0 * m / (ALPHA ** 2 / 2.0)
+
+
+def somf_ao(mol, dm, *, one_center_atom: int | None = None, h1: np.ndarray | None = None) -> np.ndarray:
     """Real antisymmetric SOMF matrices M[k] (3, nao, nao) in the AO basis.
 
     ``dm`` is the spin-summed mean-field density.  With ``one_center_atom`` the two-electron
     part is evaluated on that atom's basis functions only (atomic mean-field type; the AO block
-    of the other atoms gets the one-electron term only)."""
+    of the other atoms gets the one-electron term only).  ``h1`` overrides the one-electron
+    term (e.g. :func:`so_h1_x2c` for the X2C picture-change fold); by default the bare
+    Breit-Pauli ``int1e_pnucxp`` is used.  Both are in the same units: the physical operator
+    is ``1j * ALPHA**2/2 * M[k]``."""
     from pyscf import gto
     from pyscf.scf import jk
 
-    h1 = mol.intor("int1e_pnucxp", comp=3)
+    if h1 is None:
+        h1 = mol.intor("int1e_pnucxp", comp=3)
     if one_center_atom is None:
         sub, idx = mol, np.arange(mol.nao)
     else:

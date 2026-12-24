@@ -5,6 +5,25 @@ is `atomx.__version__` (`src/atomx/__init__.py`); see `CHANGELOG.md` for the
 per-version summary.
 ## Unreleased
 
+### One-electron spin-orbit picture change (X2C fold), default on (2026-12-24)
+
+Behaviour change (small).  With `relativity="x2c"` and `spin_orbit=True`, the one-electron
+SO matrices now come from the X2C picture-change fold
+(`atomx.providers.pyscf_spin_orbit.so_h1_x2c`, via the new `so_picture_change=True` option on
+`embedded_cluster_multiplets`/`free_ion_multiplets` and the ligand-field front end) instead of the
+bare Breit-Pauli `int1e_pnucxp`.  The folded operator includes all 1/c^2 orders of the Dirac-Pauli
+SO; the two-electron SOMF term stays Breit-Pauli (no AMFI-type picture change in PySCF).
+
+Anchors: hydrogenic 3d zeta tracks the exact Sommerfeld-Dirac value to 0.0000/0.0008/0.0025/0.0060
+relative (Z = 2/10/18/28), better than the Breit-Pauli limit (0.0001/0.0015/0.0049/0.0119);
+scalar blocks agree with sfX2C to 5.7e-6 relative.  Convention fix that matters for any consumer:
+the 2-component hcore expands in full Pauli matrices, so the extracted matrices are doubled to
+match the `int1e_pnucxp` spin-1/2 convention.
+
+Measured impact (free Ni2+ 3d8 fine structure, ANO-RCC): every level moves -1 to -2 meV
+(3F3 0.1693 -> 0.1679, 3F2 0.2835 -> 0.2813 eV with the nevpt2-d diagonal).  Cluster SO
+splittings shift by ~1-3 meV; spin-free group energies are untouched.
+
 ### QD-NEVPT2 diagonal (stage 1): new correlation option `nevpt2-qd` (2026-12-24)
 
 Additive. `correlation="nevpt2-qd"` on `embedded_cluster_multiplets`/`free_ion_multiplets`, and

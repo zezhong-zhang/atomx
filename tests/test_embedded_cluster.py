@@ -189,9 +189,9 @@ def test_nio_cluster_spin_orbit_fast_regression():
 @needs_pyscf
 @pytest.mark.slow
 def test_free_ni2_fine_structure_matches_atomx_dirac_coulomb_ci():
-    """X2C + SOMF (SSO+SOO) on ANO-RCC, CASSCF diagonal: 3F3 and 3F2 within 10 meV of atomx's own
-    Dirac-Coulomb CI in the same 3d8 space (0.1729, 0.2916 eV; output/fp_xas/kappa_ci_ni3.json S0).
-    Measured 0.1689, 0.2850 (NIST 0.1687, 0.2814)."""
+    """X2C + SOMF (SSO+SOO, one-electron picture change) on ANO-RCC, CASSCF diagonal: 3F3 and 3F2
+    within 10 meV of atomx's own Dirac-Coulomb CI in the same 3d8 space (0.1729, 0.2916 eV;
+    output/fp_xas/kappa_ci_ni3.json S0). Measured 0.1676, 0.2828 (NIST 0.1687, 0.2814)."""
     res = lf.free_ion("Ni", 2, 8, method="nevpt2-d", basis="ano-rcc[7s6p5d3f2g1h]", relativity="x2c",
                       spin_orbit=True, threads=8)
     lv = res.spin_orbit["casscf"]["levels"]

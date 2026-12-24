@@ -183,7 +183,7 @@ def _attach_d8_fit(res: LigandFieldResult) -> None:
 
 def d_d_excitations(system: str | OctahedralEmbedding = "NiO", method: str = DEFAULT_METHOD, *,
                     basis: str | tuple[str, str] = "relativistic", nevpt2_roots: str = "representative",
-                    relativity: str = "x2c", spin_orbit: bool = True,
+                    relativity: str = "x2c", spin_orbit: bool = True, so_picture_change: bool = True,
                     threads: int | None = None, max_memory_mb: int = 60000, verbose: int = 0,
                     **overrides: Any) -> LigandFieldResult:
     """High-spin d^n multiplets of an octahedral ion in a rock-salt crystal.
@@ -195,7 +195,9 @@ def d_d_excitations(system: str | OctahedralEmbedding = "NiO", method: str = DEF
     ``relativity="x2c"``: scalar-relativistic sfX2C-1e Hamiltonian (use ``basis="relativistic"``,
     ANO-RCC; def2 contractions are non-relativistic).  ``spin_orbit=True``: all spins of the d^n
     manifold, average-of-configuration orbitals, SOMF spin-orbit coupling quasi-degenerately;
-    the fine structure is in ``result.spin_orbit``.
+    the fine structure is in ``result.spin_orbit``.  ``so_picture_change`` folds the one-electron
+    SO operator through the X2C decoupling (default; ``False`` recovers the bare Breit-Pauli 1e
+    term).
     """
     spec = SYSTEMS[system] if isinstance(system, str) and system in SYSTEMS else system
     if not isinstance(spec, OctahedralEmbedding):
@@ -206,8 +208,8 @@ def d_d_excitations(system: str | OctahedralEmbedding = "NiO", method: str = DEF
     bm, bl = _basis(basis)
     res = embedded_cluster_multiplets(spec, correlation=m.correlation, active_space=m.active_space, basis_metal=bm,
                                       basis_ligand=bl, nevpt2_roots=nevpt2_roots, relativity=relativity,
-                                      spin_orbit=spin_orbit, threads=threads, max_memory_mb=max_memory_mb,
-                                      verbose=verbose)
+                                      spin_orbit=spin_orbit, so_picture_change=so_picture_change, threads=threads,
+                                      max_memory_mb=max_memory_mb, verbose=verbose)
     res.provenance["method"] = method
     _attach_d8_fit(res)
     return res
@@ -215,11 +217,12 @@ def d_d_excitations(system: str | OctahedralEmbedding = "NiO", method: str = DEF
 
 def free_ion(metal: str = "Ni", q: int = 2, n_d: int = 8, method: str = "nevpt2-d", *,
              basis: str = "ano-rcc[7s6p5d3f2g1h]", relativity: str = "x2c", spin_orbit: bool = True,
-             threads: int | None = None,
+             so_picture_change: bool = True, threads: int | None = None,
              verbose: int = 0) -> LigandFieldResult:
     """Free-ion anchor with the same machinery (methods without ligand orbitals only)."""
     m = _method(method)
     res = free_ion_multiplets(metal, q, n_d, correlation=m.correlation, active_space=m.active_space, basis=basis,
-                              relativity=relativity, spin_orbit=spin_orbit, threads=threads, verbose=verbose)
+                              relativity=relativity, spin_orbit=spin_orbit, so_picture_change=so_picture_change,
+                              threads=threads, verbose=verbose)
     res.provenance["method"] = method
     return res
