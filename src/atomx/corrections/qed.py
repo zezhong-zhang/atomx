@@ -29,7 +29,8 @@ multiple interchangeable backends:
     * ``"welton"`` — closed-form Welton estimate using |ψ(0)|².  Extends
       coverage to every (n, κ = ±1) orbital at ~25 % accuracy.
     * ``"flambaum_ginges"`` — local radiative potential (stub).
-    * ``"shabaev"`` — Shabaev–Tupitsyn–Yerokhin QEDMOD (stub).
+    * ``"shabaev"`` — full Shabaev–Tupitsyn–Yerokhin QEDMOD operator
+      (semi-local + non-local projector), tabulated for Z = 3..120.
 
 See :mod:`atomx.corrections.qedmod` for details and references.
 """

@@ -34,9 +34,15 @@ Available backends
     Handles κ ∈ {−1, +1, −2}; closes the Ne 1s FG gap (97 % of Mohr
     vs 30 % for FG electric).
 ``"shabaev"``
-    Full Shabaev–Tupitsyn–Yerokhin operator (local + non-local).
-    **Stub** — non-local projector term needs Coulomb Green's
-    functions and a port of ``fse_dat.f`` tables.
+    Full Shabaev–Tupitsyn–Yerokhin (2013) model operator (semi-local +
+    non-local projector), faithful port of QEDMOD v7 ``se_pot.f`` +
+    ``fse_dat.f``.  FSE tables (point-nucleus and FNS) parsed from the
+    Fortran source into :mod:`atomx.data.fse_tables`; Newton 4-point
+    interpolation with the κ = −1 Bethe-log subtraction chain
+    (acl = 137.0359895, 1995 CODATA).  Hydrogenic projection manifold
+    κ ∈ {−1, +1, −2, +2, −3}, n ≤ 3; on that manifold the operator
+    reproduces the calibrated FSE matrix elements exactly (same-κ to
+    1e-12 Ha, cross-κ exactly zero).  Tabulated for Z = 3..120.
 
 Public API
 ----------

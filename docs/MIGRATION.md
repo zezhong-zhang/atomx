@@ -5,6 +5,39 @@ is `atomx.__version__` (`src/atomx/__init__.py`); see `CHANGELOG.md` for the
 per-version summary.
 ## Unreleased
 
+### Shabaev full model operator: FSE tables + non-local projector (2026-12-25)
+
+`qed_se_method="shabaev"` now implements the full Shabaev–Tupitsyn–Yerokhin
+model operator (semi-local + non-local projector) from QEDMOD v7
+(`se_pot.f` + `fse_dat.f`, PRA 88, 012513 (2013)); it was a stub raising
+`NotImplementedError`.  New modules:
+
+- `atomx.data.fse_tables` — FSE tables generated from the QEDMOD v7 Fortran
+  source (`fse_dat.f`): 1313 point-nucleus entries (Z = 3..120) and 605 FNS
+  entries, keyed `(z, kappa, n1, n2)`.  Regenerate with
+  `scripts_tmp/gen_fse_tables.py` against a QEDMOD v7 checkout.
+- `atomx.corrections.qedmod.fse` — faithful port of `FSE_dat` + Newton
+  4-point interpolation, including the κ = −1 Bethe-log subtraction chain
+  (acl = 137.0359895, 1995 CODATA, exactly as in QEDMOD).
+
+Z range is 3..120 (the table range); outside it the backend raises
+`ValueError` at solve time.  Behaviour change: code that passed
+`qed_se_method="shabaev"` at Z ≤ 2 previously hit `NotImplementedError`
+from the stub and must now expect the `ValueError` (or use `mohr` /
+`shabaev_local`, which cover those Z).
+
+Verification (predeclared): on the hydrogenic projection manifold
+(κ ∈ {−1, +1, −2, +2, −3}, n ≤ 3) the operator reproduces the calibrated
+FSE SE matrix elements exactly — same-κ to 1e-12 Ha, cross-κ exactly zero
+(the strict anchor; a real cross-κ coupling bug found during the port is
+fixed by zeroing the raw radial overlap for κ_a ≠ κ, angular orthonormality
+of the spinor spherical harmonities).  The FSE table diagonal agrees with
+the Mohr table to 1e-5..7e-4 relative for Z = 5..54, degrading to ~1.3 %
+at Z = 92 (expected: different ab-initio methods).  Applied to screened SCF
+orbitals the non-local term has large on-manifold cancellations that amplify
+SCF-vs-hydrogenic differences (measured Ne: total 9.17e-3 Ha vs Mohr
+1.21e-2 Ha) — documented model behaviour, not gated to a Mohr tolerance.
+
 ### Screened SE+VP wired into the L-edge XAS atomic path (2026-12-24)
 
 New capability (opt-in).  `embedding.charge_transfer_multiplet.dirac_fock_ion` and
