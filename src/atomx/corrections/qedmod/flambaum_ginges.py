@@ -27,7 +27,12 @@ piece Φ_U already lives in
 Wichmann–Kroll piece Φ_WC is a higher-order vacuum-polarization
 correction and is exposed separately via
 :func:`atomx.corrections.qedmod.flambaum_ginges.V_wichmann_kroll` so
-that it can be added on the VP side rather than the SE side.
+that it can be added on the VP side rather than the SE side.  Since
+2026-12-25 the preferred WK implementation is the FMN (1990) analytic
+approximation ported from QEDMOD v7 ``wk.f``
+(:func:`atomx.corrections.qedmod.wk.V_wichmann_kroll_fmn`,
+selected by ``method="fmn"`` on the VP correction); Φ_WC remains
+available as ``method="flambaum_ginges"``.
 
 Magnetic form factor (Φ_g, FG eq. 7)
 ------------------------------------

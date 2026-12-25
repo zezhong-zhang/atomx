@@ -171,6 +171,96 @@ class TestWichmannKroll:
 
 
 # ---------------------------------------------------------------------------
+# FMN Wichmann–Kroll potential (QEDMOD v7 wk.f port)
+# ---------------------------------------------------------------------------
+
+class TestWichmannKrollFMN:
+    """Fainshtein–Manakov–Nekipelov (1990) WK potential, ported from
+    QEDMOD v7 ``wk.f``.  No Fortran compiler is available on this
+    machine, so the port is validated by structural self-consistency
+    rather than a bitwise rerun of the reference:
+
+    * the piecewise branches must join smoothly at x = 0.15, 1.5, 4,
+      4.25, 10 (a coefficient transcription error would show an
+      eps-insensitive jump);
+    * the potential must be positive (repulsive) everywhere;
+    * the historic Flambaum–Ginges simplified fit must bracket the same
+      magnitude within its documented accuracy (characterisation, not a
+      tolerance gate — the two approximations differ by a factor ~1.3-2
+      by construction).
+    """
+
+    @pytest.mark.parametrize("Z", [10, 28, 80, 92])
+    def test_piecewise_boundaries_are_continuous(self, Z):
+        from atomx.corrections.qedmod.wk import u_wk
+
+        for x in (0.15, 1.5, 4.0, 4.25, 10.0):
+            eps = 1e-7
+            v_lo = u_wk(x * (1.0 - eps), Z)
+            v_hi = u_wk(x * (1.0 + eps), Z)
+            v_mid = u_wk(x, Z)
+            jump = abs(v_hi - v_lo) / abs(v_mid)
+            # A genuine discontinuity stays O(1) as eps shrinks; a smooth
+            # branch crossing scales like eps · dlnu/dlnx (~<= 6 here).
+            assert jump < 1e-3, (Z, x, jump)
+
+    @pytest.mark.parametrize("Z", [1, 10, 28, 60, 92, 120])
+    def test_potential_is_repulsive(self, Z):
+        from atomx.corrections.qedmod.wk import V_wichmann_kroll_fmn
+
+        r = np.geomspace(1e-7, 1.0, 200)
+        v = V_wichmann_kroll_fmn(r, Z)
+        assert np.all(np.isfinite(v))
+        assert np.all(v >= 0.0)
+        assert v[0] > 0.0  # short range is the repulsive 1/r-ish core
+
+    @pytest.mark.parametrize("Z", [10, 28, 80, 92])
+    def test_fmn_brackets_flambaum_ginges_fit(self, Z):
+        """Characterisation vs the historic simplified fit.
+
+        Measured 2026-12-25: FMN/FG = 1.3-1.9 across the Compton-scale
+        region where both approximations are valid; outside it the FG
+        fit is not calibrated, so only a loose 10x band is asserted."""
+        from atomx.corrections.qedmod.flambaum_ginges import V_wichmann_kroll
+        from atomx.corrections.qedmod.wk import V_wichmann_kroll_fmn
+
+        r = np.geomspace(1e-4, 1e-1, 50)
+        v_fmn = V_wichmann_kroll_fmn(r, Z)
+        v_fg = V_wichmann_kroll(r, Z)
+        ratio = v_fmn / np.where(v_fg > 0, v_fg, np.nan)
+        assert np.all(ratio > 0.1) and np.all(ratio < 10.0)
+
+    def test_unknown_method_rejected(self):
+        from atomx.corrections.qed import compute_wk_vp_energy
+
+        with pytest.raises(ValueError, match="WK method"):
+            compute_wk_vp_energy([], {}, 10, method="nonsense")
+
+    def test_scf_end_to_end_fmn_default_and_legacy_opt_in(self):
+        """The stack default is FMN; the FG fit stays opt-in."""
+        from atomx.corrections.qed import compute_qed_corrections
+        from atomx.methods.dirac_fock import neon_subshells
+
+        solver = DFSolver(Z=10, subshells=neon_subshells(), ns=40, ks=9,
+                          exchange="hf")
+        result = solver.solve(max_iter=40, tol=1e-5)
+        orb_list = solver._flatten_orbitals(result.orbitals_raw)
+        out = compute_qed_corrections(
+            orb_list, result._bsp_data, 10,
+            se_method=None, include_wichmann_kroll=True)
+        assert out["wk_method"] == "fmn"
+        assert out["E_WK"] > 0.0
+        out_legacy = compute_qed_corrections(
+            orb_list, result._bsp_data, 10,
+            se_method=None, include_wichmann_kroll=True,
+            wk_method="flambaum_ginges")
+        assert out_legacy["wk_method"] == "flambaum_ginges"
+        assert out_legacy["E_WK"] > 0.0
+        # Same sign, same order of magnitude (characterisation band).
+        assert 0.1 < out["E_WK"] / out_legacy["E_WK"] < 10.0
+
+
+# ---------------------------------------------------------------------------
 # Full Shabaev backend (local + nonlocal projector)
 # ---------------------------------------------------------------------------
 

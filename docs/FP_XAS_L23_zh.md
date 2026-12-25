@@ -690,7 +690,7 @@
   - 锚点（预先规定）：**流形校准恒等式是严格门**——算符在其校准的类氢流形上必须精确重现 FSE SE 矩阵元：同 κ 到 1e-12 Ha（Z=10 实测 1.7e-14、Z=28 实测 3.1e-13），跨 κ 精确为 0。移植中发现并修复一个真缺陷：原始径向重叠 ⟨χ_κ|u_{κ_a}⟩ 在 κ_a≠κ 时非零，必须置零（旋量球谐函数的正交归一性），否则算符虚假耦合 κ 扇区。
   - 外部锚点：FSE 对角与 Mohr 表在 Z=5..54 一致到 1e-5..7e-4（相对），Z=92 退化到 ~1.3%（预期：不同从头计算方法）。
   - 已知模型行为（非缺陷，不设 Mohr 容差门）：算符施加到屏蔽 SCF 轨道时非局域项在流形上有大相消，放大 SCF-类氢差异（Ne 实测：总量 9.17e-3 Ha vs Mohr 1.21e-2 Ha，−24%；1s 半局域 5.32e-3 + 非局域 −4.10e-3 = 1.22e-3 vs Mohr 5.54e-3）。Z 范围 3..120，界外求解时抛 ValueError。
-  - 剩余：Källén–Sabry 双圈 VP 未实现（研究中）；Wichmann–Kroll 仍是 Flambaum–Ginges 简化拟合而非 Fainshtein–Manakov–Nekipelov 解析式；FNS 表已移植未接线。
+  - 剩余：Källén–Sabry 双圈 VP 未实现（研究中）；**Wichmann–Kroll 已从 FG 简化拟合换成 FMN (1990) 解析近似**（2026-12-25：QEDMOD v7 `wk.f` 忠实移植，`V=c²·u_wk(cr)`，系数从 Fortran 源码解析进 `data/wk_coeffs.py`；无 Fortran 编译器，用分段边界连续性 + 排斥号 + 与 FG 拟合的量级表征验证，Ne 端对端 E_WK FMN 6.30e-7 Ha vs FG 5.69e-7 Ha；`wk_method="flambaum_ginges"` 保留旧行为）；FNS 表已移植未接线。
 - **多浴位 ED-DMFT（`atomx.embedding.multibath_ed`，`fp_nio_dmft_rerun.py U J nb`，`fp_nio_dmft_aim.py hyb_nb / jcond_nb / scan_nb3`；浴大小已收敛，结论仍为阴性）**：
   - 求解器：每个 (轨道, 自旋) 配 nb 个浴位。浴从 O 2p 窗口内按等权重分段投影得到（`project_bath_multi`）。由于浴是占据的，n_d ≤ 10 自然限制空穴数，(N, n_d, 空穴) 扇区枚举是严格的，不需截断。
   - 数值方法：

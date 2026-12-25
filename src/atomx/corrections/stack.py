@@ -65,6 +65,11 @@ class CorrectionStack:
         Include Uehling (second-order) vacuum polarisation.
     include_wk_vp
         Include Wichmann–Kroll higher-order VP.
+    wk_method
+        ``"fmn"`` (default) — Fainshtein–Manakov–Nekipelov analytic
+        approximation (QEDMOD v7 ``wk.f`` port).  ``"flambaum_ginges"``
+        — the historic simplified FG fit.  Only consulted when
+        ``include_wk_vp`` is set.
     include_breit
         Include static Breit or the selected finite-frequency interaction.
     breit_mode
@@ -105,6 +110,7 @@ class CorrectionStack:
     se_backend: Optional[str] = "shabaev_local"
     include_vp: bool = True
     include_wk_vp: bool = False
+    wk_method: str = "fmn"
     include_breit: bool = True
     nuclear_mass_me: Optional[float] = None
     breit_mode: str = "dbsr_hf"
@@ -159,7 +165,7 @@ class CorrectionStack:
         if self.include_vp:
             backends.append(UehlingVPCorrection())
         if self.include_wk_vp:
-            backends.append(WichmannKrollVPCorrection())
+            backends.append(WichmannKrollVPCorrection(method=self.wk_method))
         if self.include_breit:
             backends.append(BreitCorrection(mode=self.breit_mode,
                 frequency=self.breit_frequency, orbital_energies=self.breit_orbital_energies))

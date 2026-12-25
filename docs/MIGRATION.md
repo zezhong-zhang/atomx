@@ -5,6 +5,31 @@ is `atomx.__version__` (`src/atomx/__init__.py`); see `CHANGELOG.md` for the
 per-version summary.
 ## Unreleased
 
+### Wichmann–Kroll VP now uses the FMN (1990) approximation by default (2026-12-25)
+
+`WichmannKrollVPCorrection` / `compute_wk_vp_energy` /
+`compute_qed_corrections(..., include_wichmann_kroll=True)` and
+`CorrectionStack(include_wk_vp=True)` now evaluate the higher-order VP with
+the Fainshtein–Manakov–Nekipelov analytic approximation (J. Phys. B 23,
+559 (1990)) — a faithful port of QEDMOD v7 ``wk.f``
+(:mod:`atomx.corrections.qedmod.wk`, coefficients parsed from the Fortran
+source into :mod:`atomx.data.wk_coeffs`).  The potential follows the QEDMOD
+calling convention ``V_WK(r) = c²·u_wk(c·r)``.
+
+Behaviour change: the previous implementation behind the same flags was the
+simplified Flambaum–Ginges closed-form fit (PRA 72, 052115 (2005), eq. 12).
+The two agree within a factor ~2 at the potential level and ~10 % in the
+measured Ne end-to-end shift (FMN 6.30e-7 Ha vs FG 5.69e-7 Ha), but numbers
+for ``include_wk_vp=True`` / ``include_wichmann_kroll=True`` runs differ.
+Pass ``wk_method="flambaum_ginges"`` (stack, correction, or
+``compute_qed_corrections``) to reproduce the old behaviour bit-for-bit.
+
+No Fortran compiler was available to rerun the reference, so the port is
+validated by branch-continuity self-checks (piecewise boundaries at
+x = 0.15, 1.5, 4, 4.25, 10), the repulsive-sign requirement, and
+characterisation against the FG fit — see
+``tests/test_qedmod.py::TestWichmannKrollFMN``.
+
 ### Shabaev full model operator: FSE tables + non-local projector (2026-12-25)
 
 `qed_se_method="shabaev"` now implements the full Shabaev–Tupitsyn–Yerokhin

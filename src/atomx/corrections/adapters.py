@@ -160,10 +160,25 @@ class UehlingVPCorrection:
 
 
 class WichmannKrollVPCorrection:
-    """Simplified Wichmann–Kroll higher-order VP (Flambaum–Ginges form)."""
+    """Higher-order VP (Wichmann–Kroll).
+
+    ``method="fmn"`` (default) — Fainshtein–Manakov–Nekipelov analytic
+    approximation (J. Phys. B 23, 559 (1990)), faithful QEDMOD v7 ``wk.f``
+    port (:mod:`atomx.corrections.qedmod.wk`).  ``method="flambaum_ginges"``
+    — the historic simplified FG fit.
+    """
 
     name = "wichmann_kroll_vp"
-    description = "Higher-order VP (Flambaum–Ginges 2005 eq. 12)."
+    description = (
+        "Higher-order VP (Wichmann–Kroll; FMN 1990 / QEDMOD v7 wk.f)."
+    )
+
+    def __init__(self, method: str = "fmn"):
+        if method not in ("fmn", "flambaum_ginges"):
+            raise ValueError(
+                f"unknown WK method {method!r}; expected 'fmn' or "
+                "'flambaum_ginges'")
+        self.method = method
 
     def supports(self, result: "AtomicResult") -> bool:
         return (
@@ -174,22 +189,34 @@ class WichmannKrollVPCorrection:
 
     def evaluate(self, result: "AtomicResult", **_: Any) -> CorrectionResult:
         from atomx.corrections.qed import compute_wk_vp_energy
-        from atomx.corrections.qedmod.flambaum_ginges import V_wichmann_kroll
+        from atomx.corrections.qedmod.flambaum_ginges import (
+            V_wichmann_kroll,
+        )
+        from atomx.corrections.qedmod.wk import V_wichmann_kroll_fmn
 
         if _has_correlated_radial_data(result):
+            potential = (
+                V_wichmann_kroll_fmn if self.method == "fmn"
+                else V_wichmann_kroll
+            )
             E = _correlated_local_energy(
-                result, lambda r: V_wichmann_kroll(r, result.Z)
+                result, lambda r: potential(r, result.Z)
             )
         else:
             orbitals, workspace = _dirac_orbital_payload(result)
-            E = float(compute_wk_vp_energy(orbitals, workspace, result.Z))
+            E = float(compute_wk_vp_energy(
+                orbitals, workspace, result.Z, method=self.method))
+        provenance = (
+            {"method": "FMN 1990 analytic approximation (QEDMOD v7 wk.f)",
+             "reference": "J. Phys. B 23, 559 (1990)"}
+            if self.method == "fmn"
+            else {"method": "Flambaum–Ginges WK fit",
+                  "reference": "PRA 72, 052115 (2005)"}
+        )
         return CorrectionResult(
             name=self.name,
             energy_shift=E,
-            provenance={
-                "method": "Flambaum–Ginges WK fit",
-                "reference": "PRA 72, 052115 (2005)",
-            },
+            provenance=provenance,
         )
 
 

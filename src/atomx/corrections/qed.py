@@ -14,8 +14,11 @@ factor rising to 160 at small x (see :func:`_uehling_kernel`).  The
 kernel is tabulated once by adaptive quadrature and evaluated by a
 spline in ``log I``; relative accuracy is verified against
 ``scipy.integrate.quad`` in ``tests/test_qed_uehling.py``.
-Higher-order vacuum-polarization (Wichmann–Kroll, Källén–Sabry) is
-handled by :func:`wichmann_kroll_potential`; see the roadmap.
+Higher-order vacuum-polarization (Wichmann–Kroll) is handled by
+:func:`compute_wk_vp_energy` — the FMN (1990) approximation ported from
+QEDMOD v7 ``wk.f`` by default, the historic Flambaum–Ginges fit available
+as ``method="flambaum_ginges"``.  Källén–Sabry two-loop VP is not
+implemented yet; see the roadmap.
 
 Self-energy
 -----------
@@ -351,17 +354,23 @@ def compute_se_energy(orbitals, Z, bsp_data=None, *, method=DEFAULT_SE_METHOD):
 # Combined QED corrections
 # ---------------------------------------------------------------------------
 
-def compute_wk_vp_energy(orbitals, bsp_data, Z):
+def compute_wk_vp_energy(orbitals, bsp_data, Z, *, method="fmn"):
     """Wichmann–Kroll higher-order vacuum-polarization energy contribution.
 
-    Uses the simplified closed-form approximation of Flambaum–Ginges
-    (PRA 72, 052115, 2005), eq. 12:
+    ``method="fmn"`` (default) uses the Fainshtein–Manakov–Nekipelov
+    analytic approximation (J. Phys. B 23, 559 (1990)) ported faithfully
+    from QEDMOD v7 ``wk.f`` — the standard higher-order VP used in
+    precision atomic structure:
+
+        V_WK(r) = c² · u_wk(c·r)   (repulsive, opposite sign to Uehling)
+
+    ``method="flambaum_ginges"`` keeps the historic simplified closed-form
+    fit of Flambaum–Ginges (PRA 72, 052115, 2005), eq. 12:
 
         V_WK(r) = +(4α/9π) · (Z/r) · 0.092 Z²α² / (1 + (1.62·c·r)⁴)
 
-    (Sign in atomx potential-energy convention: WK is opposite to Uehling,
-    hence *positive* here — it is a small repulsive correction that
-    partially cancels Uehling at short range for heavy Z.)
+    The two agree to within a factor ~2 over Z = 10..92 (characterisation
+    measured 2026-12-25); FMN is the physics-first default.
 
     Returns
     -------
@@ -370,10 +379,17 @@ def compute_wk_vp_energy(orbitals, bsp_data, Z):
         (Uehling); it is a ~1 % correction for Z > 80 and negligible for
         light atoms.
     """
-    from atomx.corrections.qedmod.flambaum_ginges import V_wichmann_kroll
-
-    return _short_range_expectation(
-        orbitals, bsp_data, lambda r: V_wichmann_kroll(r, Z))
+    if method == "fmn":
+        from atomx.corrections.qedmod.wk import V_wichmann_kroll_fmn
+        potential = lambda r: V_wichmann_kroll_fmn(r, Z)  # noqa: E731
+    elif method == "flambaum_ginges":
+        from atomx.corrections.qedmod.flambaum_ginges import V_wichmann_kroll
+        potential = lambda r: V_wichmann_kroll(r, Z)  # noqa: E731
+    else:
+        raise ValueError(
+            f"unknown WK method {method!r}; expected 'fmn' or "
+            "'flambaum_ginges'")
+    return _short_range_expectation(orbitals, bsp_data, potential)
 
 
 def compute_qed_corrections(
@@ -382,6 +398,7 @@ def compute_qed_corrections(
     se_method=DEFAULT_SE_METHOD,
     include_wichmann_kroll=False,
     include_vp=True,
+    wk_method="fmn",
 ):
     """Compute all QED corrections (VP + SE), optionally with higher-order VP.
 
@@ -397,9 +414,14 @@ def compute_qed_corrections(
     include_vp : bool, keyword-only
         Include the Uehling term (default True), independently of SE/WK.
     include_wichmann_kroll : bool, keyword-only
-        When ``True``, add the simplified Wichmann–Kroll higher-order VP
-        term (Flambaum–Ginges eq. 12) to the VP budget and return it as
-        the extra key ``E_WK`` in the result dict.  Default ``False``.
+        When ``True``, add the Wichmann–Kroll higher-order VP term to the
+        VP budget and return it as the extra key ``E_WK`` in the result
+        dict.  Default ``False``.
+    wk_method : str, keyword-only
+        ``"fmn"`` (default) — Fainshtein–Manakov–Nekipelov analytic
+        approximation (J. Phys. B 23, 559 (1990)), faithful QEDMOD v7
+        ``wk.f`` port.  ``"flambaum_ginges"`` — the historic simplified
+        FG fit.  Only consulted when ``include_wichmann_kroll`` is set.
 
     Returns
     -------
@@ -419,8 +441,9 @@ def compute_qed_corrections(
         result["qed_backend"] = se_method
         total += result["E_SE"]
     if include_wichmann_kroll:
-        E_WK = compute_wk_vp_energy(orbitals, bsp_data, Z)
+        E_WK = compute_wk_vp_energy(orbitals, bsp_data, Z, method=wk_method)
         result["E_WK"] = E_WK
+        result["wk_method"] = wk_method
         total += E_WK
 
     result["E_QED_total"] = total

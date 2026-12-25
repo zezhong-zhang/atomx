@@ -34,8 +34,8 @@ python scripts/build_project_index.py --tests src/atomx/atom.py --limit 10
 | [src/atomx/](src/atomx/) | 14 |
 | [src/atomx/angular/](src/atomx/angular/) | 16 |
 | [src/atomx/config/](src/atomx/config/) | 5 |
-| [src/atomx/corrections/](src/atomx/corrections/) | 19 |
-| [src/atomx/data/](src/atomx/data/) | 7 |
+| [src/atomx/corrections/](src/atomx/corrections/) | 20 |
+| [src/atomx/data/](src/atomx/data/) | 8 |
 | [src/atomx/embedding/](src/atomx/embedding/) | 24 |
 | [src/atomx/fitting/](src/atomx/fitting/) | 2 |
 | [src/atomx/io/](src/atomx/io/) | 3 |

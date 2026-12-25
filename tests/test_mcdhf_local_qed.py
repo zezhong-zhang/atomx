@@ -114,7 +114,8 @@ def test_result_adapter_vp_uses_correlated_density():
         _grid=workspace["gr"], _difr=workspace["grw"])
     psi_p, psi_q = (p[0]+p[1])/np.sqrt(2), (q[0]+q[1])/np.sqrt(2)
     for correction, potential in [(UehlingVPCorrection(), uehling_potential),
-                                   (WichmannKrollVPCorrection(), V_wichmann_kroll),
+                                   (WichmannKrollVPCorrection(method="flambaum_ginges"),
+                                    V_wichmann_kroll),
                                    (SelfEnergyCorrection("shabaev_local"),
                                     lambda r, z: _amplitude_A_kappa(z, -1)*r*np.exp(-C*r))]:
         assert correction.supports(result)
