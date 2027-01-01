@@ -1,6 +1,6 @@
 # atomx 全谱实验与领域基准对照
 
-**[实验与理论对照 PDF，15 页](atomx_spectra_zh.pdf)** 第 5–8 页新增[周期缺陷、CeO₁₆ 响应、振电透射与独立变温核验](../branch_physics/ce_thermal.md)，第 15 页单列含基态的并发和全链实测。报告同时汇总 [Ce:YAG 样品结构和温度](../branch_physics/ce_samples.md)、[12 元素 Kα 和 La 薄膜](../nist_causal/README.md)、[类氦和硅动态响应](../gw_feedback/README.md)以及下方历史分项。PDF 使用较新的专题结果，原交互看板和表格保留历史模型。报告不合并不同实验量的分数。
+**[实验与理论对照 PDF，20 页](atomx_spectra_zh.pdf)** 第 16–20 页对照[周期电子力、双模变温、积分收敛和中心复用](../branch_physics/ce_force_chain.md)。第 5–8 页保留前期[周期缺陷、CeO₁₆ 响应、振电透射与独立变温核验](../branch_physics/ce_thermal.md)，第 15 页单列含基态的并发和全链实测。报告同时汇总 [Ce:YAG 样品结构和温度](../branch_physics/ce_samples.md)、[12 元素 Kα 和 La 薄膜](../nist_causal/README.md)、[类氦和硅动态响应](../gw_feedback/README.md)以及下方历史分项。PDF 使用较新的专题结果，原交互看板和表格保留历史模型。报告不合并不同实验量的分数。
 
 [计算图表数据](evidence.py)重放铜箔带符号振荡、分子振电干涉与原跨谱比较，逐点核对硅和四个 La 膜的能轴与强度，再按原有记录组合 L 边结果。[固定输入](evidence.json)包含原协议下的有限精度观测与模型输出。文字结论和其他历史数字的来源见各页页脚。原始实验授权见[数据库](../experimental_spectra/README.md)。只有 Ce 的新方案执行了新的大规模求解。
 

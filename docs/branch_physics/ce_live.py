@@ -3,8 +3,9 @@
 Three gas workers are retired before two disjoint two-core displacement
 crews start. The eight-core center solves the constrained and free ground,
 projects the fresh spinors, keeps the transformed factors in memory and
-checks every shifted TDHF equation. A separately reconstructed center in
-the five-point series audits the gauge, densities and energy increments.
+checks every shifted TDHF equation. By default the center is audited by a
+second SCF. With --share the same stationary state also supplies q=0.
+Separate runs of both paths provide the independent numerical audit.
 Only predictions created in this invocation enter the experimental scores.
 """
 
@@ -30,6 +31,7 @@ from docs.branch_physics import (
     ce_mutual,
     ce_mutual_panel,
     ce_outer,
+    ce_shared,
     ce_shells,
     ce_structure,
     ce_thermal,
@@ -49,6 +51,7 @@ def source():
     for f in [
         __file__,
         ce_dispatch.__file__,
+        ce_shared.__file__,
         ce_thermal.__file__,
         ce_transmit.__file__,
         ce_transmit_multi.__file__,
@@ -82,7 +85,8 @@ def probes(cpus, ids, folder):
         launch(cpus, ce_transmit_sample, 16, i, folder, folder)
 
 
-def central(start, folder, gas):
+def central(start, folder, gas, *, share=False):
+    cpu, load = sum(os.times()[:2]), os.getloadavg()[0]
     shape, meta = ce_outer.structure("film")
     empty, ghost, clamped, host, ground = ce_mutual.solve(
         shape, "cc-pvdz", ce_mutual_panel.INNER, ce_outer.AUX, workers=8
@@ -100,16 +104,17 @@ def central(start, folder, gas):
     print("ground and GW", perf_counter() - start, flush=True)
     clamp, _ = ce_shells.optical(empty, clamped, ghost, atom)
     row, basis = ce_shells.optical(empty, host, ghost, atom)
-    data, audit, error = ce_joint_light_frame.transform(host, basis["host"], shape, 8)
     frame = dict(
         ground=ground,
         reference=ion["reference"],
         radial_sha=ce_structure.sha(folder / "radial.npz"),
-        canonical=audit,
-        bath_error_Ha=error,
         structure=meta,
     )
     diag, inc = atom[2], np.asarray(row["matrix_Ha"])
+    if share:
+        ce_shared.publish(host, basis, row, frame, diag, folder, start, cpu, load)
+    data, audit, error = ce_joint_light_frame.transform(host, basis["host"], shape, 8)
+    frame.update(canonical=audit, bath_error_Ha=error)
     del basis, empty, ghost, clamped, host, atom
     through_transform = perf_counter() - start
     w = ce_light_run.frequencies(diag, inc, True)
@@ -139,7 +144,8 @@ def central(start, folder, gas):
     )
 
 
-def run(db, folder):
+def run(db, folder, *, share=False):
+    left, right = ce_shared.layout(share)
     src = source()
     cpus = src["affinity"]
     if (
@@ -181,11 +187,11 @@ def run(db, folder):
     with ThreadPoolExecutor(3) as pool:
         gas = pool.submit(radial)
         pending = [
-            pool.submit(sweep, gas, cpus[:2], [0, 1, 3]),
-            pool.submit(sweep, gas, cpus[2:4], [2, 4]),
+            pool.submit(sweep, gas, cpus[:2], left),
+            pool.submit(sweep, gas, cpus[2:4], right),
         ]
         with ce_dispatch.bind(cpus[4:]):
-            optical = central(start, folder, gas)
+            optical = central(start, folder, gas, share=share)
         load.append(os.getloadavg()[0])
         through_probes = [f.result() for f in pending]
     _, mode = ce_transmit_mode.derive(
@@ -209,6 +215,7 @@ def run(db, folder):
         np.testing.assert_allclose(optical.pop(key), old[key], rtol=0, atol=atol)
     return dict(
         source=src,
+        shared_center=share,
         database_sha256=before,
         control_sha256=ce_structure.sha(path),
         wall_s=elapsed,
@@ -237,4 +244,9 @@ if __name__ == "__main__":
             Path(sys.argv[2]),
         )
     else:
-        ce_structure.dump(sys.argv[3], run(Path(sys.argv[1]), Path(sys.argv[2])))
+        if sys.argv[4:] not in ([], ["--share"]):
+            raise SystemExit("expected DB FOLDER OUT [--share]")
+        ce_structure.dump(
+            sys.argv[3],
+            run(Path(sys.argv[1]), Path(sys.argv[2]), share=bool(sys.argv[4:])),
+        )

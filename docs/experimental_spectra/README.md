@@ -201,4 +201,4 @@ ATOMX_XAS_ROOT="$XAS_ROOT" .venv/bin/python -m pytest -q tests/test_experimental
 
 [本越伸二，Laser Cross 第 269 期第 1 页图 1](https://dl.ndl.go.jp/view/prepareDownload?contentNo=1&itemId=info%3Andljp%2Fpid%2F8308933#page=1)为同一块 0.1 mol% 陶瓷在 340 和 460 nm 下的相对吸收系数。采用[本地导入器](../../scripts/experimental_sources/ce_temperature.py)，给每个温度保留两点稀疏波长记录，八条记录共用一个采集组。不得跨两个波长插值重建谱形。端点 123、473 K 取自正文，内部温度按图上标记推断，不作为温控精度声明。[指纹和出处](../branch_physics/ce_temperature.json)公开，原图与数字化曲线仅供本地重放。没有改动 v1 包。
 
-有权使用原文时运行 `python -m scripts.experimental_sources.ce_temperature "$PDF" thermal.sqlite`，需要 Poppler 的 `pdfimages`。在包含参考膜吸光度的增量库上新增一个采集组，合计 371 条目录、345 条有数值、121,797 点或线位、318 个扫描键。[验证协议](../branch_physics/ce_thermal.md)用独立陶瓷检验变温趋势。室温参考膜、陶瓷和另一篇单晶文章的拟合曲线分开处理。
+有权使用原文时运行 `python -m scripts.experimental_sources.ce_temperature "$PDF" thermal.sqlite`，需要 Poppler 的 `pdfimages`。在包含参考膜吸光度的增量库上新增一个采集组，合计 371 条目录、345 条有数值、121,797 点或线位、318 个扫描键。[验证协议](../branch_physics/ce_thermal.md)用独立陶瓷检验变温趋势。[双模比较](../branch_physics/ce_force_chain.md)重用原采集组，仅发布模型曲线与实验摘要。温度归一和同温两波长比共用观测，不增加独立记录。室温参考膜、陶瓷和另一篇单晶文章的拟合曲线分开处理。
