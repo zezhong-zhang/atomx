@@ -124,7 +124,7 @@ def finish(n, *links):
     if x > 572:
         raise ValueError("sources overflow")
     txt(40, 818, "ATOMX     /     SPECTROSCOPY     +     EXPERIMENT", 7.7, GREY, True)
-    txt(555, 818, f"{n:02}    /    20", 8, INK, True, "right")
+    txt(555, 818, f"{n:02}    /    22", 8, INK, True, "right")
     c.showPage()
 
 
@@ -230,20 +230,20 @@ def overview(d):
     box(0, 0, W, 257, DARK)
     box(40, 36, 6, 18, "#57D5BD")
     txt(54, 51, "atomx    /    RESEARCH  REPORT", 12, WHITE, True)
-    txt(555, 51, "2027.01.01     ·     01 — 20", 9, "#96CDC8", True, "right")
+    txt(555, 51, "2027.01.01     ·     01 — 22", 9, "#96CDC8", True, "right")
     txt(40, 115, "谱学计算与实验的距离", 32, WHITE, True)
     txt(41, 147, "从气相线位到晶体吸收、能损与散射谱", 15, "#B6DCD9")
     txt(
         41,
         190,
-        "Ce:YAG 第二带的采样面积更接近实验，低温吸收仍偏弱。",
+        "CeO₁₆ 的 45 组响应通过核验，EFG 第一带仍偏低。",
         13,
         WHITE,
     )
     txt(
         41,
         219,
-        "第 16–20 页   /   周期缺陷力、双模耦合、变温吸收与含基态计时",
+        "第 21–22 页   /   逐样品双带、解析梯度、GPU 响应与含基态计时",
         10,
         "#B6DCD9",
     )
@@ -260,9 +260,9 @@ def overview(d):
                 "双模计算与实验，56 个采样位置",
             ),
             (
-                f"{sum(a['wall_s'] for a in ce('share_clock')['arms'] if a['shared']) / 2:.1f} s",
-                "共享中心的单模平均耗时",
-                "含基态、透射与变温评分，见第 20 页",
+                f"{max(ce('df_clock')['controls']['film']['ao_residual']):.2e}",
+                "PySCF 复核的最大残差",
+                "参考膜 · 两个时间方向与偶极浴",
             ),
         ]
     ):
@@ -301,7 +301,7 @@ def overview(d):
     )
     lines(
         653,
-        "第 15 页为历史计时。第 16–20 页新增 Ce 检验，其他体系仍按原计算记录及各自的实验窗口评估。",
+        "第 15–20 页保留前期计时及双模检验。本轮重算 Ce 光学，其他体系沿用各自的实验窗口及已有结果。",
     )
     takeaway(
         691,
@@ -325,9 +325,9 @@ def cerium(d, s):
         "晶体沿用预先指定的八氧量子簇与 32 个外氧。每个样品的两带各自满足 |误差| ≤ 1% 才算通过。",
     )
     sub(166, "气相 Ce IV 的三条跃迁", "本轮重算   /   132 样条 · L ≤ 20")
-    gas = ce("live")["optics"]["ion"]
+    gas = ce("df_clock")["arms"][0]["gas_lines"]
     rows = []
-    for v in gas["lines"].values():
+    for v in gas.values():
         rows.append(
             [
                 f"{v['measured_nm']:.3f}",
@@ -1953,7 +1953,7 @@ def clock_page():
         540,
         f"固定偶极、共享曲率下，两者线心和宽度最大差为 {max(m['error'][2:]):.2e} cm⁻¹。计时比为 {m['ratio']:.2f}，仅限谱矩计算。",
         "第一张表不含周期缺陷搜索、额外的双模位移及受驱位移。四次受驱求解各用 334–406 秒。",
-        "共享中心后，两次全程均等待中心光学完成。继续减少位移点耗时，对本任务的整体收益有限。",
+        "这两次共享中心的任务均等待中心光学完成。第 22 页复测 GPU 求解后位移分支的实际耗时。",
     )
     stages = [v["response_s"] for v in d["arms"] if v["shared"]]
     sub(621, "中心变换完成后，求解和残差检查最耗时", "共享中心两次实测   /   秒")
@@ -1972,6 +1972,184 @@ def clock_page():
         ("计时与等价性", NOW + "branch_physics/ce_share_clock.json"),
         ("谱矩", NOW + "branch_physics/ce_moment.py"),
         ("共享中心", NOW + "branch_physics/ce_shared.py"),
+        ("报告重建", NOW + "spectra_atlas/README.md"),
+    )
+
+
+DF = ("实现与基准", NOW + "branch_physics/ce_df.md")
+DF_GRAD = ("闭壳解析梯度", NOW + "branch_physics/ce_df_gradient.md")
+DF_CLOCK = ("数值与计时", NOW + "branch_physics/ce_df_clock.json")
+
+
+def df_page():
+    stage = ce("df_clock")["controls"]
+    film = stage["film"]
+    begin(
+        21,
+        "Ce:YAG   /   双带与响应",
+        "参考膜双带达标，EFG 第一带仍低 2.57%",
+        "各行与各自的 CPU 基准使用相同的电子空间，增广行单独检验基组。误差按实验波数计算。",
+    )
+    rows = []
+    for name, key in [
+        ("参考膜", "film"),
+        ("EFG", "paterek"),
+        ("参考膜 · 弥散", "film_aug"),
+    ]:
+        case = stage[key]
+        obs = case["experiment"]
+        rows.append(
+            [
+                name,
+                *[f"{v:,.0f}" for v in obs["observed_cm1"]],
+                *[f"{v:,.0f}" for v in case["bands_cm1"]],
+                *[
+                    (f"{v:+.2%}", TEAL if abs(v) <= 0.01 else RUST)
+                    for v in obs["relative"]
+                ],
+            ]
+        )
+    sub(164, "同一基态双重态出发的两条吸收带", "垂直跃迁   /   cm⁻¹")
+    table(
+        181,
+        [99, 69, 69, 69, 69, 70, 70],
+        ["样品", "实测一", "实测二", "计算一", "计算二", "偏差一", "偏差二"],
+        rows,
+        h=25,
+        size=9.2,
+    )
+    split = stage["paterek"]["bands_cm1"][0] - film["bands_cm1"][0]
+    target = (
+        stage["paterek"]["experiment"]["observed_cm1"][0]
+        - film["experiment"]["observed_cm1"][0]
+    )
+    lines(
+        303,
+        f"第一带 EFG 减参考膜的实验差为 {target:+.1f} cm⁻¹，垂直计算为 {split:+.1f} cm⁻¹。外氧增广后，参考膜两带均未通过。",
+        "主基组参考膜从头计算。另两行在已核验的基态上重算多频响应。弥散基组对照使用同一张膜的实验。",
+        f"第 17 页的双模透射给出另一个观测量。增广控制的 45 组最大残差为 {max(stage['film_aug']['residual']):.2e}，仍不能保证线位达标。",
+    )
+    sub(382, "薄膜的独立算子核验", "三方向 × 15 频率   /   逐方程范数上限")
+    table(
+        399,
+        [123, 98, 98, 98, 98],
+        ["方法", "正向 X", "反向 Y", "耦合偶极", "外部偶极"],
+        [
+            [name, *[f"{v:.2e}" for v in film[key]]]
+            for name, key in (
+                ("GPU 全空间", "residual"),
+                ("PySCF 重算 J、K", "ao_residual"),
+            )
+        ],
+        h=25,
+    )
+    lines(
+        497,
+        "PySCF 对同一非对称跃迁密度重新计算原子轨道 J 和 K。偶极浴用相同方程复核，未独立拟合或替换环境。",
+        f"五项有符号光学张量与 CPU 最大差 {max(film['signed_error']):.2e}。两带动态振子强度分别为 {film['dynamic_f'][0]:.6f}、{film['dynamic_f'][1]:.6f}。",
+    )
+    bound = stage["paterek"]["splitting"]["minimum_decrease_cm1"]
+    sub(556, f"EFG 的两带间距至少要缩小 {bound:.0f} cm⁻¹", "谱权重与峰位分别检验")
+    lines(
+        582,
+        "EFG 第一带需升高至少 348 cm⁻¹，第二带最多可再升高 57 cm⁻¹。两带一起平移无法达到逐带 1% 的要求。",
+        f"10 μm 薄膜的采样面积比为 {ce('df_clock')['arms'][1]['film_condon_295_10um']['sampled']['ratio']:.7f}，第 17 页的双模值为 0.1640，实验为 0.1834。双模另计。",
+        "解析梯度目前只覆盖闭壳基态。下一步需在同一边界势上检验附着能、激发态力与光学矩阵元的联合导数。",
+    )
+    takeaway(
+        689,
+        "物理精度仍由跨样品检验决定",
+        "全部频率的残差已低于 10⁻⁸。跨样品线位、弥散基组收敛与低温陶瓷的第二带吸收仍未通过。",
+    )
+    finish(21, DF, DF_CLOCK, FILM, EFG, FORCES)
+
+
+def df_timing():
+    z = ce("df_clock")
+    grad = ce("df_gradient")
+    long = ce("df_long")["comparison"]
+    begin(
+        22,
+        "Ce:YAG   /   计算成本",
+        "共享中心基态后的全程实测",
+        "同一组 12 个 CPU 核，B 另用一张 GPU。冷启动包含气相 GW、五个几何点、光学、透射与实验评分。",
+    )
+    sub(164, "四次完整计算", "累计墙钟   /   秒")
+    rows = []
+    for i, r in enumerate(z["arms"], 1):
+        rows.append(
+            [
+                f"{i}   " + ("B · CUDA" if r["resident"] else "A · CPU"),
+                *[
+                    f"{t:.1f}"
+                    for t in [
+                        r["ground_s"],
+                        r["transform_s"],
+                        r["optics_s"],
+                        max(r["probes_s"]),
+                        r["wall_s"],
+                    ]
+                ],
+                (f"{max(r['load']):.1f}", TEAL if max(r["load"]) < 16 else RUST),
+            ]
+        )
+    table(
+        181,
+        [95, 65, 65, 72, 72, 76, 70],
+        ["路径", "基态", "变换", "光学", "位移", "全程", "负载峰"],
+        rows,
+        h=24,
+        em=(5,),
+    )
+    lines(
+        325,
+        "累计时间有重叠。A、B 均重算四个位移。B 在中心收敛后将四个核转给第二组位移。",
+        f"两次 GPU 计算中，最后的位移点分别比光学晚 {z['arms'][1]['probe_lag_s']:.1f} 和 {z['arms'][2]['probe_lag_s']:.1f} 秒。加速位移点已成为缩短全程的关键。",
+        f"两对全程原始耗时比为 {z['pairs'][0]:.2f} 和 {z['pairs'][1]:.2f}。最高负载 {z['load_range'][1]:.2f}，超过 16 的上限，不能据此认定加速倍数。",
+    )
+    sub(387, "中心响应的耗时分解", "仅响应，含全部 45 组残差   /   秒")
+    labels = [("Gram", "gram_s"), ("多频求解", "solve_s"), ("全空间检查", "check_s")]
+    table(
+        402,
+        [115, 100, 100, 100, 100],
+        ["阶段", "A · 第一次", "B · 第一次", "B · 第二次", "A · 第二次"],
+        [[name, *[f"{a['checks'][k]:.2f}" for a in z["arms"]]] for name, k in labels],
+        h=22,
+        size=9.2,
+    )
+    sub(530, "独立的闭壳解析梯度检查", "修正 Y 局域积分   /   Ha 每 bohr")
+    table(
+        546,
+        [130, 128, 128, 129],
+        ["方向", "解析", "双步长外推", "差值"],
+        [
+            [
+                name,
+                f"{grad['total_Ha_bohr'][i]:.8f}",
+                f"{grad['difference_Ha_bohr']['extrapolated'][i]:.8f}",
+                f"{grad['error_Ha_bohr'][i]:+.2e}",
+            ]
+            for i, name in enumerate(["同向伸缩 q", "反向伸缩 s"])
+        ],
+        h=21,
+        size=9.2,
+    )
+    lines(
+        630,
+        f"长键单独运动的误差由 {long['error_Ha_bohr'][0]:+.5e} 变为 {long['error_Ha_bohr'][1]:+.5e}，步长减半。两次检验均保留。",
+        f"梯度另测，中心基态 {grad['scf']['wall_s']:.1f} 秒、导数 {grad['derivative']['wall_s']:.1f} 秒。梯度与上方光学计时使用不同的 Y 边界积分处理。",
+    )
+    takeaway(
+        689,
+        "全程十倍加速尚未验证",
+        f"仅计 Ce 的 340 nm 热冷比未通过原绝对差门限。总吸收最大差 {max(max(arm['absorption_error_cm_1'].values()) for arm in z['arms']):.2e} cm⁻¹。PySCF 对照另计。",
+    )
+    finish(
+        22,
+        DF,
+        DF_GRAD,
+        DF_CLOCK,
+        ("运行入口", NOW + "branch_physics/ce_live.py"),
         ("报告重建", NOW + "spectra_atlas/README.md"),
     )
 
@@ -2003,6 +2181,8 @@ def main(path):
     test_page()
     ecp_page()
     clock_page()
+    df_page()
+    df_timing()
     c.save()
 
 

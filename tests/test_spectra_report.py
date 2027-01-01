@@ -45,6 +45,9 @@ def test_joint_report_uses_both_timing_scopes_and_native_observations():
         "dvertex",
         "force_chain",
         "share_clock",
+        "df_gradient",
+        "df_long",
+        "df_clock",
         "ygauss",
         "dispatch6",
         "dispatch12",
@@ -53,6 +56,7 @@ def test_joint_report_uses_both_timing_scopes_and_native_observations():
     ):
         assert f"docs/branch_physics/ce_{name}.json" in links
     fresh = evidence.read("branch_physics/ce_live.json")
+    df = evidence.read("branch_physics/ce_df_clock.json")
     gas = evidence.read("branch_physics/ce_crossover.json")["runs"][0]["ion"]
     assert fresh["optics"]["ion"]["reference"] == gas["reference"]
     for key, control in gas["lines"].items():
@@ -63,6 +67,28 @@ def test_joint_report_uses_both_timing_scopes_and_native_observations():
     measured = np.array(evidence.read("spectra_atlas/evidence.json")["data"]["film"])
     np.testing.assert_array_equal(profiles["nm"], measured[0])
     assert fresh["film"]["scan_id"] == profiles["scan_id"]
+    (ten_um,) = [
+        r["substrate_blank"]
+        for r in fresh["film"]["scenarios"]["condon_295"]["films"]
+        if r["thickness_um"] == 10
+    ]
+    for arm in df["arms"]:
+        assert arm["film_scan"] == fresh["film"]["scan_id"]
+        assert arm["film_observed"] == fresh["film"]["observed"]
+        np.testing.assert_allclose(
+            arm["film_condon_295_10um"]["values"], ten_um["values"], rtol=0, atol=1e-10
+        )
+        assert arm["gas_reference"] == gas["reference"]
+        for key, line in gas["lines"].items():
+            raw = arm["gas_lines"][key]
+            assert raw["measured_nm"] == line["measured_nm"]
+            assert abs(raw["theory_cm1"] - line["theory_cm1"]) < 1e-6
+        np.testing.assert_allclose(
+            arm["absorption"]["native"]["total"],
+            fresh["thermal"]["absorption_cm_1"]["native"]["total"],
+            atol=1e-10,
+            rtol=0,
+        )
     for label in ("condon_295", "bare_slope_295", "external_first_295"):
         for a, b in zip(
             profiles["scenarios"][label]["films"],

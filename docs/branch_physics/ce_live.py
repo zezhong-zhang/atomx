@@ -5,7 +5,9 @@ crews start. The eight-core center solves the constrained and free ground,
 projects the fresh spinors, keeps the transformed factors in memory and
 checks every shifted TDHF equation. By default the center is audited by a
 second SCF. With --share the same stationary state also supplies q=0.
-Separate runs of both paths provide the independent numerical audit.
+With --resident the shared center also supplies the packed factors for
+a CUDA solve. Four CPU cores then move from the center to the outer
+two probes. Separate runs provide the independent numerical audit.
 Only predictions created in this invocation enter the experimental scores.
 """
 
@@ -17,6 +19,7 @@ import resource
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from pathlib import Path
 from time import perf_counter
 
@@ -85,7 +88,7 @@ def probes(cpus, ids, folder):
         launch(cpus, ce_transmit_sample, 16, i, folder, folder)
 
 
-def central(start, folder, gas, *, share=False):
+def central(start, folder, gas, *, share=False, engine=None, release=None):
     cpu, load = sum(os.times()[:2]), os.getloadavg()[0]
     shape, meta = ce_outer.structure("film")
     empty, ghost, clamped, host, ground = ce_mutual.solve(
@@ -113,12 +116,20 @@ def central(start, folder, gas, *, share=False):
     diag, inc = atom[2], np.asarray(row["matrix_Ha"])
     if share:
         ce_shared.publish(host, basis, row, frame, diag, folder, start, cpu, load)
-    data, audit, error = ce_joint_light_frame.transform(host, basis["host"], shape, 8)
-    frame.update(canonical=audit, bath_error_Ha=error)
-    del basis, empty, ghost, clamped, host, atom
-    through_transform = perf_counter() - start
-    w = ce_light_run.frequencies(diag, inc, True)
-    terms, checks = ce_joint_light.driven(data, w)
+    # Publish before importing CUDA or allocating the optical frame.
+    with release() if release is not None else nullcontext():
+        transform = (
+            ce_joint_light_frame.transform if engine is None else engine.transform
+        )
+        driven = ce_joint_light.driven if engine is None else engine.driven
+        data, audit, error = transform(
+            host, basis["host"], shape, len(os.sched_getaffinity(0))
+        )
+        frame.update(canonical=audit, bath_error_Ha=error)
+        del basis, empty, ghost, clamped, host, atom
+        through_transform = perf_counter() - start
+        w = ce_light_run.frequencies(diag, inc, True)
+        terms, checks = driven(data, w)
     prediction = ce_light_run.amplitudes(diag, inc, terms)
     np.testing.assert_allclose(
         prediction["bands_cm1"], row["bands"]["bands_cm1"][:2], atol=1e-7, rtol=0
@@ -144,7 +155,13 @@ def central(start, folder, gas, *, share=False):
     )
 
 
-def run(db, folder, *, share=False):
+def run(db, folder, *, share=False, resident=False):
+    engine = None
+    if resident:
+        if not share:
+            raise ValueError("resident schedule requires the shared center")
+        from docs.branch_physics import ce_df_live as engine
+    extra = engine.source() if resident else None
     left, right = ce_shared.layout(share)
     src = source()
     cpus = src["affinity"]
@@ -184,14 +201,31 @@ def run(db, folder, *, share=False):
         )
         return perf_counter() - start
 
-    with ThreadPoolExecutor(3) as pool:
+    with ThreadPoolExecutor(5 if resident else 3) as pool:
         gas = pool.submit(radial)
         pending = [
-            pool.submit(sweep, gas, cpus[:2], left),
-            pool.submit(sweep, gas, cpus[2:4], right),
+            pool.submit(sweep, gas, cpus[:2], left[:1] if resident else left),
+            pool.submit(sweep, gas, cpus[2:4], right[:1] if resident else right),
         ]
+
+        def release():
+            pending.extend(
+                [
+                    pool.submit(sweep, gas, cpus[4:6], left[1:]),
+                    pool.submit(sweep, gas, cpus[6:8], right[1:]),
+                ]
+            )
+            return ce_dispatch.bind(cpus[8:])
+
         with ce_dispatch.bind(cpus[4:]):
-            optical = central(start, folder, gas, share=share)
+            optical = central(
+                start,
+                folder,
+                gas,
+                share=share,
+                engine=engine,
+                release=release if resident else None,
+            )
         load.append(os.getloadavg()[0])
         through_probes = [f.result() for f in pending]
     _, mode = ce_transmit_mode.derive(
@@ -205,17 +239,26 @@ def run(db, folder, *, share=False):
     elapsed = perf_counter() - start
     cpu = sum(os.times()[:4]) - cpu
     load.append(os.getloadavg()[0])
-    if src != source() or before != ce_structure.sha(db):
+    if (
+        src != source()
+        or before != ce_structure.sha(db)
+        or (resident and extra != engine.source())
+    ):
         raise RuntimeError("changed sources or database")
     # Large tensors stay local. Check all Cartesian signed components
     # against the independent serialized frame, outside the timed section.
     path = ce_outer.HERE / "ce_joint_light_film.json"
     old = json.loads(path.read_bytes())
+    errors = {}
     for key, atol in [("increment", 1e-10), ("diagonal", 1e-10), ("tensors", 1e-9)]:
-        np.testing.assert_allclose(optical.pop(key), old[key], rtol=0, atol=atol)
+        result = optical.pop(key)
+        np.testing.assert_allclose(result, old[key], rtol=0, atol=atol)
+        errors[key] = float(np.max(abs(result - np.asarray(old[key]))))
     return dict(
         source=src,
         shared_center=share,
+        resident_source=extra,
+        reference_error=errors,
         database_sha256=before,
         control_sha256=ce_structure.sha(path),
         wall_s=elapsed,
@@ -244,9 +287,14 @@ if __name__ == "__main__":
             Path(sys.argv[2]),
         )
     else:
-        if sys.argv[4:] not in ([], ["--share"]):
-            raise SystemExit("expected DB FOLDER OUT [--share]")
+        if sys.argv[4:] not in ([], ["--share"], ["--resident"]):
+            raise SystemExit("expected DB FOLDER OUT [--share | --resident]")
         ce_structure.dump(
             sys.argv[3],
-            run(Path(sys.argv[1]), Path(sys.argv[2]), share=bool(sys.argv[4:])),
+            run(
+                Path(sys.argv[1]),
+                Path(sys.argv[2]),
+                share=bool(sys.argv[4:]),
+                resident=sys.argv[4:] == ["--resident"],
+            ),
         )
