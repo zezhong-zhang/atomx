@@ -48,6 +48,12 @@ def test_joint_report_uses_both_timing_scopes_and_native_observations():
         "df_gradient",
         "df_long",
         "df_clock",
+        "pack_clock",
+        "grad_probe",
+        "exgrad",
+        "exgrad_refine",
+        "dcorr",
+        "sideband",
         "ygauss",
         "dispatch6",
         "dispatch12",
@@ -101,3 +107,45 @@ def test_joint_report_uses_both_timing_scopes_and_native_observations():
                 atol=1e-10,
                 rtol=1e-8,
             )
+
+
+def test_five_geometry_report_reuses_the_published_observations():
+    previous = evidence.read("branch_physics/ce_df_clock.json")
+    clock = evidence.read("branch_physics/ce_pack_clock.json")
+    corr = evidence.read("branch_physics/ce_dcorr.json")
+    side = evidence.read("branch_physics/ce_sideband.json")
+    baseline = previous["arms"][0]
+    for arm in clock["arms"]:
+        assert arm["film_observed"] == baseline["film_observed"]
+        assert (
+            arm["checks"]["df"]["basis_id"]
+            == clock["arms"][0]["checks"]["df"]["basis_id"]
+        )
+        if not arm["shared"]:
+            np.testing.assert_allclose(
+                arm["film_condon_295_10um"]["values"],
+                baseline["film_condon_295_10um"]["values"],
+                rtol=0,
+                atol=1e-10,
+            )
+            np.testing.assert_allclose(
+                arm["absorption_cm_1"],
+                baseline["absorption"]["native"]["total"],
+                rtol=0,
+                atol=1e-10,
+            )
+    assert (
+        clock["database_sha256"] == corr["database_sha256"] == side["database_sha256"]
+    )
+    assert clock["position"]["observed_cm1"] == corr["samples"]["film"]["observed_cm1"]
+    assert clock["position"]["scan"] == baseline["film_scan"]
+    for key in ("film", "paterek"):
+        sample = corr["samples"][key]
+        ctrl = previous["controls"][key]
+        assert sample["observed_cm1"] == ctrl["experiment"]["observed_cm1"]
+        np.testing.assert_allclose(
+            sample["variants"]["3"]["static"]["bands_cm1"][:2],
+            ctrl["bands_cm1"][:2],
+            atol=1e-6,
+            rtol=0,
+        )

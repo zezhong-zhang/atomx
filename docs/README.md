@@ -12,6 +12,7 @@ bind claims to their original source and inputs.
 - [Atomic states and optimization](ATOMIC_STATE_DESIGN.md): current selectors, common-orbital objectives, explicit basis tracking and remaining proposals.
 - [XFEL design and evidence](XFEL_GAP_ANALYSIS.md): rate/coherent workflows, model boundaries and dated measurements.
 - [XFEL core modalities, SOTA, challenges and agent path](XFEL_CORE_MODALITIES_SOTA_AND_AGENT_PATH.md): 核心模态 / SOTA 代码全景 / 前沿挑战分级 / agentic-science 工作流与实验一致化路线.
+- [CeO₁₆ 五几何自洽与独立复算](branch_physics/ce_pack.md)给出含基态的交替耗时、长键误差来源、双重态响应、EFG 双带和低温振电边带。全谱 PDF 第 23–25 页列出各自通过和失败的条件。
 - [全谱实验与理论对照 PDF](spectra_atlas/atomx_spectra_zh.pdf)汇总逐谱误差、外码对照与计时。[CeO₁₆ 密度拟合与 GPU 响应](branch_physics/ce_df.md)核对 PySCF 的 45 组全空间方程、两方向解析梯度和含基态计时。[Ce 双模与周期缺陷力](branch_physics/ce_force_chain.md)比较同位替换、有限频率偶极导数、两波长吸收与共享中心耗时。[Ce:YAG 变温与透射检验](branch_physics/ce_thermal.md)核对有限频率顶角、谱宽、样品间带位差和含基态计时。[逐样品基线](branch_physics/ce_samples.md)给出应变与反位、显式外氧联合弛豫、光学顶角和降温预测。
 - [Ce 外氧联合正交化与实测薄膜权重](branch_physics/ce_lowdin.md)对比同样品的内外层弥散基组、完整反对称传播、振电自洽和气相与晶体联合计时。
 - [Ce 外层交换与逐样品实验验收](branch_physics/ce_outer.md)给出四中心交换、氧弥散收敛、三组粉末结构、非正交电荷转移振电谱及含基态的配对计时。

@@ -105,7 +105,7 @@ def begin(n, section, title, note):
     c.addOutlineEntry(title, str(n))
     box(40, 33, 5, 14, TEAL)
     txt(52, 45, "atomx", 14, INK, True)
-    txt(111, 44, "/   实验谱与理论对照     ·     2027.01.01", 9, GREY)
+    txt(111, 44, "/   实验谱与理论对照     ·     2027.01.02", 9, GREY)
     txt(555, 45, f"{n:02}   /   {section}", 9, TEAL, True, "right")
     rule(40, 59, 555)
     txt(40, 101, title, 23, INK, True, width=515)
@@ -124,7 +124,7 @@ def finish(n, *links):
     if x > 572:
         raise ValueError("sources overflow")
     txt(40, 818, "ATOMX     /     SPECTROSCOPY     +     EXPERIMENT", 7.7, GREY, True)
-    txt(555, 818, f"{n:02}    /    22", 8, INK, True, "right")
+    txt(555, 818, f"{n:02}    /    25", 8, INK, True, "right")
     c.showPage()
 
 
@@ -230,7 +230,7 @@ def overview(d):
     box(0, 0, W, 257, DARK)
     box(40, 36, 6, 18, "#57D5BD")
     txt(54, 51, "atomx    /    RESEARCH  REPORT", 12, WHITE, True)
-    txt(555, 51, "2027.01.01     ·     01 — 22", 9, "#96CDC8", True, "right")
+    txt(555, 51, "2027.01.02     ·     01 — 25", 9, "#96CDC8", True, "right")
     txt(40, 115, "谱学计算与实验的距离", 32, WHITE, True)
     txt(41, 147, "从气相线位到晶体吸收、能损与散射谱", 15, "#B6DCD9")
     txt(
@@ -243,7 +243,7 @@ def overview(d):
     txt(
         41,
         219,
-        "第 21–22 页   /   逐样品双带、解析梯度、GPU 响应与含基态计时",
+        "第 21–25 页   /   双带关联、长键梯度、低温边带与批量基态计时",
         10,
         "#B6DCD9",
     )
@@ -260,7 +260,7 @@ def overview(d):
                 "双模计算与实验，56 个采样位置",
             ),
             (
-                f"{max(ce('df_clock')['controls']['film']['ao_residual']):.2e}",
+                f"{max(ce('pack_clock')['control']['residual']):.2e}",
                 "PySCF 复核的最大残差",
                 "参考膜 · 两个时间方向与偶极浴",
             ),
@@ -2117,7 +2117,7 @@ def df_timing():
         h=22,
         size=9.2,
     )
-    sub(530, "独立的闭壳解析梯度检查", "修正 Y 局域积分   /   Ha 每 bohr")
+    sub(530, "原闭壳梯度检验，整壳复核见第 23 页", "修正 Y 局域积分   /   Ha 每 bohr")
     table(
         546,
         [130, 128, 128, 129],
@@ -2154,6 +2154,275 @@ def df_timing():
     )
 
 
+PACK = ("批量计算与复现", NOW + "branch_physics/ce_pack.md")
+PACK_CLOCK = ("完整计时", NOW + "branch_physics/ce_pack_clock.json")
+SIDE = ("双模边带", NOW + "branch_physics/ce_sideband.md")
+DCORR = ("差分关联", NOW + "branch_physics/ce_dcorr.md")
+
+
+def response_gradients():
+    g = ce("grad_probe")["results"]
+    old = ce("df_long")["comparison"]["error_Ha_bohr"]
+    ex = ce("exgrad")
+    begin(
+        23,
+        "Ce:YAG   /   电子态响应",
+        "长键误差来自哪里",
+        "同一驻定密度下逐项拆解长键导数。用独立收敛的位移能量核验闭壳结果，再单独检查附着态响应。",
+    )
+    sub(164, "保留完整收缩壳，长键两档均通过", "闭壳梯度   /   Ha 每 bohr")
+    table(
+        182,
+        [146, 112, 132, 125],
+        ["运动方向", "解析导数", "原误差", "重算后误差"],
+        [
+            [n, f"{d:.9f}", f"{a:+.3e}", f"{b:+.3e}"]
+            for n, d, a, b in zip(
+                ["同向伸缩 q", "反向伸缩 s", "仅长键 · 原步长", "仅长键 · 半步长"],
+                [*g["axes_Ha_bohr"], g["long_Ha_bohr"], g["long_Ha_bohr"]],
+                [*ce("df_gradient")["error_Ha_bohr"], *old],
+                [*g["axes_error_Ha_bohr"], *g["long_errors_Ha_bohr"]],
+                strict=True,
+            )
+        ],
+        h=23,
+        em=(3,),
+    )
+    lines(
+        323,
+        "原实现分拆收缩壳求导，触发非局域赝势积分筛选。Y 的 d 通道贡献最大。恢复整壳后，",
+        f"仅短键误差为 {g['short_error_Ha_bohr']:+.2e}，长键与固定密度拉格朗日量差 {g['frozen_long_error_Ha_bohr']:+.2e}。原阈值为 10⁻⁶。",
+        "上表使用修正 Y 局域积分的闭壳曲面。下表沿用原光学曲面，两者没有混合计算。",
+    )
+    fine = ce("exgrad_refine")
+    sub(
+        414,
+        "用十二个新自洽点复核高能 5d 的梯度",
+        "附着能导数最大绝对差   /   Ha 每 bohr",
+    )
+    rows = []
+    for name, r, new in zip(
+        ["同向 q", "反向 s", "仅短键 q=s", "仅长键 q=−s"],
+        ex["directions"] + ex["diagonal"],
+        [None, fine["grid"][-1], *fine["diagonal"]],
+        strict=True,
+    ):
+        x = r["max_error_Ha_bohr"]
+        rows.append(
+            [
+                name,
+                f"{r['retained_max_error_Ha_bohr']:.2e}",
+                (f"{x:.2e}", RUST if x >= 1e-6 else TEAL),
+                (
+                    f"{new['max_error_Ha_bohr']:.2e}",
+                    RUST if new["max_error_Ha_bohr"] >= 1e-6 else TEAL,
+                )
+                if new
+                else "沿用原网格",
+            ]
+        )
+    table(
+        432,
+        [144, 118, 117, 136],
+        ["方向", "原网格 · 9 对", "原网格 · 12 对", "细网格 · 12 对"],
+        rows,
+        h=23,
+    )
+    q, s = ex["directions"]
+    lines(
+        574,
+        "原网格步长为 0.005 bohr。另将 s、短键、长键步长缩至 0.00125 bohr。解析求解",
+        "Kramers 双重态之间的混合，用四阶差分求哈密顿量、裸偶极和基组联络的导数。两斜向独立核验。",
+        f"两带能差沿 q 的导数为 {q['gap_cm1_bohr'][7]:+.0f}、{q['gap_cm1_bohr'][8]:+.0f}，沿 s 为 {s['gap_cm1_bohr'][7]:+.0f}、{s['gap_cm1_bohr'][8]:+.0f} cm⁻¹/bohr。",
+        f"冻结本征矢时，s 方向裸偶极导数的误差范数为 {s['fixed_vectors_error']:.2f}。保留两端响应后降至 {s['dipole_error']:.2e}。",
+    )
+    takeaway(
+        689,
+        "还需要核坐标的完整解析导数",
+        f"s 步长两次减半，能量差分误差各约降 16 倍。由矩阵导数求出的斜率最大改变量仅 {max(fine['change_Ha_bohr']):.2e} Ha/bohr。",
+    )
+    finish(
+        23,
+        PACK,
+        ("赝势误差分解", NOW + "branch_physics/ce_grad_probe.md"),
+        ("激发态记录", NOW + "branch_physics/ce_exgrad.json"),
+        ("细步长检查", NOW + "branch_physics/ce_exgrad_refine.json"),
+        DF_GRAD,
+    )
+
+
+def correlation_page():
+    z = ce("dcorr")["samples"]
+    sb = ce("sideband")
+    begin(
+        24,
+        "Ce:YAG   /   实验约束",
+        "间距缩小了，两条带却都向高能移动",
+        "用每片样品自己的实验波长核验两条垂直跃迁。下方另检验低温陶瓷 340 nm 附近的振电权重。",
+    )
+    sub(164, "三个径向 5d 与三个径向 4f 共用同一关联空间", "波数   /   cm⁻¹")
+    rows = []
+    for sample, key in [("参考膜", "film"), ("EFG", "paterek")]:
+        a = z[key]
+        lo, hi = a["observed_cm1"]
+        rows.append(
+            [sample + " · 实验", f"{lo:,.0f}", f"{hi:,.0f}", f"{hi - lo:,.0f}", "—"]
+        )
+        for k, n in [
+            ("static", "静态"),
+            ("electronic", "裸二阶"),
+            ("folded", "含尾态"),
+        ]:
+            r = a["variants"]["3"][k]
+            x, y = r["bands_cm1"][:2]
+            rows.append(
+                [
+                    sample + " · " + n,
+                    f"{x:,.0f}",
+                    f"{y:,.0f}",
+                    f"{y - x:,.0f}",
+                    (
+                        f"{100 * (x / lo - 1):+.2f}%",
+                        TEAL if abs(x / lo - 1) <= 0.01 else RUST,
+                    ),
+                ]
+            )
+    table(
+        182,
+        [140, 90, 90, 90, 105],
+        ["样品与模型", "第一带", "第二带", "间距", "第一带误差"],
+        rows,
+        h=21,
+    )
+    lines(
+        395,
+        "EFG 的裸二阶关联把间距缩小 468 cm⁻¹，同时对 4f 的稳定作用远强于 5d。第一带蓝移约",
+        "23,646 cm⁻¹。纳入尾态重叠与归一化仍无法恢复绝对线位。两种结果均未用于修正静态谱。",
+    )
+    sub(460, "低温下，第二带的权重落在探测窗之外", "参考膜模型   /   339.5–340.5 nm")
+    band = sb["fine"]["bands"]["340"]
+    table(
+        477,
+        [91, 134, 145, 145],
+        ["温度", "显式边带份额", "同矩高斯份额", "半数面积半宽"],
+        [
+            [
+                f"{sb['temperature_K'][i]} K",
+                f"{band['fraction'][i]:.3e}",
+                f"{band['gaussian'][i]:.3%}",
+                f"{band['median_radius_cm1'][i]} cm⁻¹",
+            ]
+            for i in [0, 3, 7]
+        ],
+        h=22,
+        em=(1,),
+    )
+    lines(
+        592,
+        "保留双模旋转和偶极导数的相干干涉。123 K 最强组合线从振动激发态出发，约占窗内面积的 98%。",
+        "表内为第二带偶极面积的比例。仪器带宽未知，不能将这个窗口积分换算成单点吸收系数。",
+        f"陶瓷 123 K 实测 340/460 nm 吸收比为 {sb['observed']['endpoint_340_460'][0]:.4f}，前期双模高斯模型为 0.0208。",
+    )
+    takeaway(
+        689,
+        "低温吸收仍偏弱",
+        "同样的总面积、均值与方差，可以对应截然不同的窗内权重。下一步需独立约束寿命、其余振动模式与局域配位。",
+    )
+    finish(24, DCORR, SIDE, FILM, EFG)
+
+
+def pack_page():
+    z = ce("pack_clock")
+    arms = z["arms"]
+    a, b, c2, d = arms
+    begin(
+        25,
+        "CeO₁₆   /   性能复核",
+        "五个几何一起算，省了多少时间",
+        "两条路径都重算气相 GW 和五组基态，都使用 GPU 光学。B 共享固定壳积分，五组密度独立迭代。",
+    )
+    sub(164, "交替实测，同一组 12 核和一张 GPU", "从启动求解到实验评分   /   秒")
+    rows = []
+    for n, r in zip(
+        ["A₁ · 分开", "B₁ · 批量", "B₂ · 批量", "A₂ · 分开"], arms, strict=True
+    ):
+        rows.append(
+            [
+                n,
+                *[
+                    f"{x:.2f}"
+                    for x in [
+                        r["gas_s"],
+                        max(r["through_probes_s"]),
+                        r["optics_s"],
+                        r["wall_s"],
+                        max(r["load"]),
+                    ]
+                ],
+            ]
+        )
+    table(
+        181,
+        [100, 81, 88, 86, 82, 78],
+        ["调度", "气相完成", "位移完成", "光学完成", "全程", "负载峰"],
+        rows,
+        h=24,
+        em=(4,),
+    )
+    lines(
+        329,
+        f"各阶段有重叠。原始耗时比为 {z['pairs'][0]:.3f} 和 {z['pairs'][1]:.3f}，两次合计比为 {z['ratio']:.3f}。"
+        + ("负载检查通过。" if z["load_ok"] else "负载检查未通过。"),
+        f"试跑采用分片往返，用时 {z['pilot']['wall_s']:.2f} 秒。改为整块传输并行准备，准备最长时间从 {z['pilot']['preparation_s']:.2f} 降至",
+        f"{max(b['preparation_s']):.2f} 和 {max(c2['preparation_s']):.2f} 秒。仅共享三端均固定的三中心积分。每个几何独立白化、更新密度和偶极。",
+    )
+    sub(411, "独立重建 PySCF 积分，检查电子响应", "B₁   /   不计入生产耗时")
+    ctrl = z["control"]
+    table(
+        430,
+        [170, 125, 115, 105],
+        ["核验项", "范围", "最大差或残差", "原门槛"],
+        [
+            ["基态 J、K 矩阵", "五点各两态", f"{max(ctrl['jk_max']):.2e}", "10⁻⁹"],
+            ["两时间方向及偶极浴", "45 组 × 4", f"{max(ctrl['residual']):.2e}", "10⁻⁸"],
+            [
+                "活动空间 2J 与 −K",
+                "45 组 × 2",
+                f"{max(ctrl['active_max']):.2e}",
+                "10⁻⁹",
+            ],
+            [
+                "带符号光学张量",
+                "对历史记录",
+                f"{b['reference_error']['tensors']:.2e}",
+                "10⁻⁹",
+            ],
+        ],
+        h=22,
+        em=(2,),
+    )
+    lines(
+        571,
+        f"PySCF 另用 {z['oracle']['wall_s']:.1f} 秒在相同轨道和响应解上复算。这里检查方程残差，未另求一套独立激发谱。",
+        f"B₁ 呼吸模频率与 A₁ 相差 {abs(b['omega_cm1'] - a['omega_cm1']):.2e} cm⁻¹。二阶差分放大能量末位差异，八温度总吸收",
+        f"最大差为 {b['sensitivity']['native_error_cm_1']:.2e} cm⁻¹。诊断时只固定力常数后仍差 {b['sensitivity']['fixed_force_error_cm_1']:.2e}，超过 10⁻¹⁰。",
+        "本页计时覆盖单模参考膜。第 24 页的多径向关联、双模振电求和及梯度各自计时。",
+    )
+    takeaway(
+        689,
+        "电子方程通过复核，完整谱形和十倍提速仍未达标",
+        "批量计算保留为可选验证路径。总吸收和薄膜透射继续使用原有绝对差门槛，实验线位与相对强度分别验收。",
+    )
+    finish(
+        25,
+        PACK,
+        PACK_CLOCK,
+        ("独立 AO 复算", NOW + "branch_physics/ce_pack_oracle.py"),
+        DF,
+        ("全谱重建", NOW + "spectra_atlas/README.md"),
+    )
+
+
 def main(path):
     global c
     d = load()
@@ -2183,6 +2452,9 @@ def main(path):
     clock_page()
     df_page()
     df_timing()
+    response_gradients()
+    correlation_page()
+    pack_page()
     c.save()
 
 
