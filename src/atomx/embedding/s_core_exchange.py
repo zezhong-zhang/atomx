@@ -56,8 +56,13 @@ class SCoreExchange:
             start, end = end, end + width * len(g)
             with np.errstate(over="raise", invalid="raise", divide="raise"):
                 g = g.astype(float)
-                tol = 32 * np.finfo(float).eps * np.max(np.abs(g))
-                if np.max(np.abs(g - g.T)) > tol:
+                # Compare each transpose pair at its own scale.  A tolerance
+                # based on the largest table entry would silently accept a
+                # non-Hermitian small channel whenever another radial channel
+                # happened to be very large.
+                pair_scale = np.maximum(np.abs(g), np.abs(g.T))
+                tol = 32 * np.finfo(float).eps * pair_scale
+                if np.any(np.abs(g - g.T) > tol):
                     raise ValueError("radial matrix must be symmetric")
                 if not np.array_equal(g, g.T):
                     g = 0.5 * g + 0.5 * g.T

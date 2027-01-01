@@ -68,6 +68,12 @@ def test_small_asymmetric_tables_do_not_define_hermitian_exchange():
     np.testing.assert_array_equal(image, image.conj().T)
 
 
+def test_small_channel_is_not_hidden_by_large_radial_entry():
+    table = np.array([[1.e12, 1.e-10], [0., -1.e12]])
+    with pytest.raises(ValueError, match="symmetric"):
+        SCoreExchange(np.eye(2)[None], [table], [1], cell_volume_bohr3=1.)
+
+
 def test_invalid_columns_and_overflow():
     op = SCoreExchange([[[1.]]], [[[3.]]], [1], cell_volume_bohr3=1.)
     for v in (np.ones(3), np.ones((4, 0)), np.ones((4, 1, 1)), [1, np.nan, 0, 1]):
