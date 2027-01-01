@@ -21,6 +21,60 @@ the space. Use the dense complex matrix for [single-electron chiroptics](branch_
 See [analytic radial and CI checks](../tests/test_point_charge_matrix.py) and
 [Ce observables and experimental limits](branch_physics/ce.md).
 
+## ORCA ligand fields
+
+The [file adapter](../src/atomx/providers/orca_adapter.py) reads individual
+spin-free d or f blocks. It does not run ORCA. Check the program version,
+termination, active orbitals and convergence in the full output first.
+For example, a fixed-orbital CAS-CI run can also print a CASSCF table.
+
+```python
+from pathlib import Path
+from atomx.providers.orca_adapter import parse_orca_ailft_matrix, ligand_field_to_jj
+
+text = Path("cecl6_d.out").read_text()
+h, method = parse_orca_ailft_matrix(text, shell="d", method="NEVPT2")
+h_jj, labels = ligand_field_to_jj(h, l=2)
+```
+
+Use `shell="f"` and `l=3` for a seven-orbital block. The parser selects the
+last matching header. ORCA 7.0.0 CASSCF and NEVPT2 tables use Hartree.
+Numeric tables use zero-based indices and an explicit energy unit. Both
+paths return Hartree. Geometry readers return Å, and
+`orca_point_charges_bohr` converts both site and ligand positions to bohr.
+
+Rows of T store ket coefficients `T[a,m] = <m|a>`. The real-to-spherical
+operator transformation is `T.T @ h @ T.conj()`. T includes the ORCA signs
+on both f harmonics with |m| = 3. The second transform couples orbital and
+spin projections using Clebsch–Gordan coefficients. Match the returned
+`(kappa, 2m_j)` labels before adding the block to a Hamiltonian. Include SOC
+once. For an independently supplied shell centroid, first subtract
+`trace(h)/len(h)` from the diagonal. Two independently fitted blocks alone
+do not establish a common energy zero or the odd-parity matrix elements.
+
+The [ORCA regression tests](../tests/test_orca_adapter.py) use fixed-orbital
+and orbital-optimized CeCl₆³⁻ calculations at approximately 2.778 Å with DKH2, SARC-DKH-TZVP on Ce,
+DKH-def2-TZVP on Cl and CPCM acetonitrile. O5 and O6 compare a scalar
+spin-orbit constant added to each imported block with the corresponding
+ORCA QDPT doublets. The optimized 5d job stopped on the energy criterion
+with a gradient norm of 4.32e-4 above the 2.50e-4 threshold. Use it only as
+a test of the printed tables and the scalar SOC approximation.
+O7 reconstructs the relative phases independently from
+the printed LF-SOC X, Y and Z matrices and probes all 31 off-diagonal
+orbital pairs. A reflection of the sine harmonics can preserve the energy
+spectrum while changing these signed matrix elements.
+
+The [CeCl₆ benchmark](../scripts/cecl6_l1_l2_l3_benchmark.py) runs with
+`uv run --extra dev python scripts/cecl6_l1_l2_l3_benchmark.py`. It compares
+ideal octahedra at two distances. L1 integrates the angular point-charge
+potential across ligand radii. L2 uses embedded PySCF RHF virtual orbitals
+of the closed-shell dianion to estimate a centroid and a cubic 5d splitting,
+then uses the same basis transform as the ORCA importer. L3 divides the
+lowest 5d lifetime by a scalar Ce d weight. The script reports vacuum rates
+for a single initial substate with independently optimized DF valence
+orbitals. See the [Ce model limits](branch_physics/ce.md). These estimates
+do not establish solution lifetimes, absolute excitation energies or CPL signs.
+
 ## Historical initial gates
 
 First gated increment GREEN (20/20 `tests/test_crystal_field.py`):
