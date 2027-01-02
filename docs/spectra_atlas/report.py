@@ -125,7 +125,7 @@ def finish(n, *links):
     if x > 572:
         raise ValueError("sources overflow")
     txt(40, 818, "ATOMX     /     SPECTROSCOPY     +     EXPERIMENT", 7.7, GREY, True)
-    txt(555, 818, f"{n:02}    /    34", 8, INK, True, "right")
+    txt(555, 818, f"{n:02}    /    38", 8, INK, True, "right")
     c.showPage()
 
 
@@ -3129,6 +3129,369 @@ def reuse_page():
     )
 
 
+def paired_emission(d):
+    ka = d["pairs"]["ka"]
+    m = ka["comparison"]
+    begin(
+        35,
+        "Kα   /   独立代码",
+        "逐孔磁响应改善线位，Hg 劈裂仍偏大",
+        "NIST Direct 同一批 12 元素、24 条分辨线。先固定模型再重算全部线位，未按元素选择最优方案。",
+    )
+    sub(165, "总误差与两类误差来源", "单位 eV   /   线位、重心和劈裂均列 MAE")
+    table(
+        181,
+        [157, 83, 90, 95, 90],
+        ["方法", "线位", "重心", "劈裂", "最大误差"],
+        [
+            [
+                label,
+                *[
+                    f"{m[key][col]:.4f}"
+                    for col in ("mae_eV", "centroid_mae_eV", "split_mae_eV", "max_eV")
+                ],
+            ]
+            for key, label in [
+                ("C+B", "原 C+B"),
+                ("paired", "逐孔静态磁响应"),
+                ("theory", "NIST Theory"),
+                ("fac", "FAC 单组态"),
+            ]
+        ],
+        h=22,
+        em=(1,),
+    )
+    lines(
+        315,
+        f"新方案的平均有符号偏差 {ka['signed_mean']:+.4f} eV，RMSE {ka['rmse']:.4f} eV。逐线误差小于 NIST Theory 的有 {ka['wins']} 条。",
+        f"FAC 1.1.5 用 K 孔场与分组平均能修正。3200 到 4800 点最大变化 {ka['fac_drift']:.4f} eV。各码核模型和关联空间不同。",
+    )
+    sub(372, "双线偏差的变化", "ΔE = 理论 − 实测   /   eV")
+    rows = []
+    old = d["lines"]["ka"]["atomx"]["signed"]
+    for el in ("Ca", "Ba", "Yb", "Hg"):
+        i = ka["ids"].index(f"nist-{el.lower()}-kl2")
+        a, b = ka["paired"][i : i + 2]
+        x, y = old[i : i + 2]
+        rows.append(
+            [
+                el,
+                *[f"{v:+.4f}" for v in (a, b, (x + 2 * y) / 3, (a + 2 * b) / 3, b - a)],
+            ]
+        )
+    table(
+        388,
+        [66, 84, 84, 96, 96, 89],
+        ["元素", "新 KL₂", "新 KL₃", "旧重心", "新重心", "新劈裂"],
+        rows,
+        h=22,
+        em=(4,),
+    )
+    q = ka["shifts"]
+    dc = q["dc"]["centroid"] + q["breit"]["centroid"]
+    rad = sum(q[k]["centroid"] for k in ("shabaev", "vp", "wk"))
+    lines(
+        523,
+        f"Hg 重心的变化来自静态轨道和磁项 {dc:+.3f} eV、一阶辐射模型重评 {rad:+.3f} eV。有限频率项不足 0.002 eV。",
+        "同一空穴能中扣除已计的静态部分。中性极点保持原传播子，强场两电子辐射顶角与材料效应仍缺失。",
+        "最大误差在 Ca KL₃。另按相同 M 孔作差，Yb 与 Hg 的 8 个通道检查中有 3 个与 K 双线劈裂不相容。",
+    )
+    lo, hi = ka["spread"]
+    sub(602, "计算范围与实验不确定度", "同一组线的回顾性重算")
+    lines(
+        626,
+        f"四核重算 12 个中性基态、36 个孔态共 {ka['wall_s']:.2f} 秒。FAC 单核两档合计 {ka['fac_wall_s']:.2f} 秒，不能直接计算加速比。",
+        "允许每条实验线在各自标注误差内独立移动，比较两个预测对同一移动后实测值的偏差。",
+    )
+    takeaway(
+        688,
+        "实验中心值上平均差更小，排名对实验不确定度敏感",
+        f"新方案减 NIST Theory 的 MAE 差范围为 [{lo:+.4f}, {hi:+.4f}] eV，跨过零。此范围只表示敏感性。",
+    )
+    finish(
+        35,
+        NIST,
+        ("磁响应与逐线账本", NOW + "nist_causal/hg_pair.md"),
+        ("FAC 输入与核验", NOW + "spectra_atlas/fac_pair.md"),
+    )
+
+
+def paired_windows(d):
+    begin(
+        36,
+        "Cu 和 Si   /   同条件复核",
+        "铜箔的中段振幅与硅的采样窗口",
+        "保留原始能轴和带符号信号。铜箔使用相同卫星核，硅的两种理论分别在两份实测表的原始波长上评分。",
+    )
+    cu = d["pairs"]["cu"]
+    sub(164, "Cu K   /   293 K 全窗差额主要来自 5–7 Å⁻¹", "ΔR 为 atomx 减同核 FEFF10")
+    rows = []
+    for label, key in [
+        ("[3,5)", "low"),
+        ("[5,7)", "mid5"),
+        ("[7,9]", "high"),
+        ("[3,9]", "full"),
+    ]:
+        v = cu[key]
+        rows.append(
+            [
+                label,
+                f"{v['atomx']:.5f}",
+                f"{v['feff']:.5f}",
+                f"{v['share']:.2%}",
+                f"{v['share'] * v['gap']:+.5f}",
+            ]
+        )
+    table(
+        181,
+        [100, 91, 109, 106, 109],
+        ["k / Å⁻¹", "atomx R", "同核 R", "实测平方占比", "贡献全窗 ΔR"],
+        rows,
+        h=22,
+        em=(4,),
+    )
+    mid, full = cu["mid5"], cu["full"]
+    a, b = mid["norm_ratios"]
+    lines(
+        316,
+        f"5–7 Å⁻¹ 段，预测与实测的范数比为 {a:.3f} 和 {b:.3f}。方向项有利于 atomx，但不足以抵消振幅不足。",
+        f"只改 k < 3 的输入，允许每点在两码差的幅度内任意增减。全窗 R 的宽松下界 {full['box_floor']:.5f} 仍高于同核值。",
+        "结论限于这个变动范围。对 100 K 全窗不能排除逆转。统一减弱卫星又会损害 APS 92 的高波数段。",
+    )
+    si = d["pairs"]["si"]
+    sub(398, "Si   /   12³ 网格，ε₂ 的排名随取样改变", "R 和 MAE 均越低越好")
+    rows = []
+    for label, item in [
+        ("Aspnes 全表 · 46", d["losses"]["si"]),
+        ("Jellison 全表 · 186", si["runs"]["12"]),
+        ("Aspnes 共同点 · 38", si["common"]["aspnes"]["12"]),
+        ("Jellison 共同点 · 38", si["common"]["jellison"]["12"]),
+    ]:
+        x, y = [
+            item[k]["imag"] if "imag" not in item else item["imag"][k]
+            for k in ("atomx", "exciting")
+        ]
+        rows.append(
+            [
+                label,
+                f"{x['R']:.5f}",
+                f"{y['R']:.5f}",
+                f"{x['MAE']:.3f}",
+                f"{y['MAE']:.3f}",
+            ]
+        )
+    table(
+        416,
+        [142, 81, 86, 101, 105],
+        ["实验与点数", "atomx R", "exciting R", "atomx MAE", "exciting MAE"],
+        rows,
+        h=23,
+        em=(1, 2),
+        size=9,
+    )
+    lines(
+        560,
+        "新增 Jellison 的室温 n 型 (100) 硅。实验 ε 由 (n + ik)² 得到。主检验使用 186 行，1.476 至 5.298 eV。",
+        "附加检验在共同波段保留原 Aspnes 波长，将 Jellison 的 n、k 分别插值后再平方。它与原表共用观测。",
+        "采用归档的 ABACUS 跃迁和 exciting 输出。计算未显式考虑掺杂、表面和晶向差异，两套理论均未重跑基态。",
+        "两细网格上实部与虚部的 R 和 MAE 必须同时领先。8³ 到 12³ 的变化还未通过 5% 的网格检查。",
+    )
+    takeaway(
+        688,
+        "全表与共同网格并列，避免按有利窗口选结果",
+        "只改变采样和覆盖区间就足以改变 ε₂ 的 R 排名。在本页列出的四种口径下，exciting 的 ε₂ MAE 都更小。",
+    )
+    finish(
+        36,
+        ("Kuzmin", DOI + "10.5281/zenodo.15127434"),
+        ("Cu 分解", NOW + "spectra_atlas/cu_pair.md"),
+        ("Jellison 1992", DOI + "10.1016/0925-3467(92)90015-F"),
+        ("Si 原表与 CC0 转录", NOW + "spectra_atlas/si_pair.md"),
+    )
+
+
+def paired_thermal(d):
+    begin(
+        37,
+        "Ce:YAG   /   振电耦合",
+        "第二带权重增加，双带间距仍有偏差",
+        "从 CeO₁₆ 两个局域模式的态间力差推算耦合比例。两支模型共享独立的最低带声子输入，未按实验校准。",
+    )
+    results = d["pairs"]["ce"]
+    x, y, base = d["cover"]["ce"]["film"]["series"]
+    a, b = results["shared"], results["transfer"]
+    graph(
+        185,
+        119,
+        [x, y, b["profile"], base],
+        [300, 350, 400, 450, 500, 550],
+        [-0.1, 0.2, 0.5, 0.8, 1.1],
+        ["Gorbenko 等", "力比模型", "共享浴"],
+        "波长 / nm",
+        "参考膜   ·   10 μm 情景   /   峰高归一吸光度",
+    )
+    area = d["cover"]["ce"]["film"]["areas"][0]
+    lines(
+        362,
+        f"显示窗内 36 点的相关系数 {a['r']:.4f} → {b['r']:.4f}。全部 56 点的带面积比 {a['area']:.4f} → {b['area']:.4f}，实验 {area:.4f}。",
+        "连续边带峰仍低估第一带。实际缺陷分布与第二带独立声子输入未知。以下各行使用各自样品的实验峰位。",
+    )
+    rows = []
+    for label, k in [("参考膜", "film"), ("EFG", "paterek")]:
+        t = b["bands"][k]
+        rows.append(
+            [
+                label,
+                *[f"{v:+.3%}" for v in t["relative"]],
+                f"{a['bands'][k]['spacing']:+.2f}",
+                f"{t['spacing']:+.2f}",
+            ]
+        )
+    table(
+        396,
+        [91, 89, 86, 122, 127],
+        ["新峰位误差", "第一带", "第二带", "旧间距差 / cm⁻¹", "新间距差 / cm⁻¹"],
+        rows,
+        h=22,
+    )
+    sub(
+        491,
+        "陶瓷   /   123 K 的吸收与 473 K 的变化",
+        "绝对值仅列模型   ·   比值与实验对照",
+    )
+    ratios = d["cover"]["ce"]["thermal"]["measured"]
+    rows = [
+        [
+            label,
+            *[f"{v:.4f}" for v in model["cold"]],
+            f"{model['ratios'][0]:.4f}",
+            f"{model['ratios'][2]:.4f}",
+        ]
+        for label, model in [("共享浴", a), ("力比模型", b)]
+    ]
+    rows.append(["实验", "—", "—", f"{ratios[0]:.4f}", f"{ratios[2]:.4f}"])
+    table(
+        507,
+        [87, 110, 110, 103, 105],
+        ["数据", "340 nm / cm⁻¹", "460 nm / cm⁻¹", "冷端 340/460", "340 热 / 冷"],
+        rows,
+        h=21,
+        em=(3,),
+    )
+    t = results["wall_s"]
+    lines(
+        618,
+        f"另算 4f 两模热迹。123 K 引入相干后，第二带积分偶极权重相对对角模型改变 {results['full_change']:+.2%}，不能解释点吸收。",
+        f"2142 维复数与 1071 维实数计算的两次比值为 {t[0] / t[1]:.1f} 和 {t[3] / t[2]:.1f} 倍，积分权重最大相对差 {results['relative_error']:.2e}。",
+        "该加速只覆盖局域热迹。压缩保留有限精度对称性残差，计时不含基态、各几何自洽或完整点吸收。",
+    )
+    takeaway(
+        689,
+        "低温比值的改善来自 340 nm 预测值增加，但还差约七成",
+        "谱形、带面积比与温度比改善，两个样品间距误差扩大。保留共享浴对照及原有逐样品 1% 要求。",
+    )
+    finish(
+        37,
+        FILM,
+        EFG,
+        ("陶瓷变温", NOW + "branch_physics/ce_thermal.md"),
+        ("力差与热迹", NOW + "branch_physics/ce_pair.md"),
+    )
+
+
+def paired_ionization(d):
+    begin(
+        38,
+        "分子 XPS   /   同基组比较",
+        "释放全部收缩后，位点误差明显减小",
+        "CORE65 新增组每个网格从中性基态重算 23 个芯孔。固定初始轨道投影，按分子和化学位点对应实验。",
+    )
+    s = d["pairs"]["xps"]
+    sub(164, "九个分子与十六条独立位点线", "绝对结合能误差   /   eV")
+    rows = []
+    for label, m in [
+        ("UKS 3 · 仅释放非氢 s", s["previous"]),
+        ("UKS 3 · 全释放", s["grid"]["3"]["metrics"]),
+        ("UKS 4 · 全释放", s["grid"]["4"]["metrics"]),
+        ("文献 SCAN · 全释放", s["reference"]),
+    ]:
+        rows.append(
+            [
+                label,
+                *[
+                    f"{m[k]:.4f}"
+                    for k in ("mae_eV", "molecule_mae_eV", "max_abs_eV", "pair_mae_eV")
+                ],
+            ]
+        )
+    table(
+        182,
+        [151, 82, 93, 91, 98],
+        ["方法", "逐线 MAE", "逐分子 MAE", "最大误差", "四对差 MAE"],
+        rows,
+        h=23,
+        em=(1,),
+    )
+    lines(
+        320,
+        "UKS 3 与 4 使用相同的 SCAN 泛函。数字指积分网格等级。只在同一网格 3 下比较释放收缩的影响。",
+        "全释放比较使用 def2-TZVP、相同实验位点和真空能零。Q-Chem 文献与本次求解的相对论及定域处理不同。",
+        f"网格间最大漂移 {s['drift_eV']:.5f} eV，超过 0.01 eV。每档有 {s['grid']['4']['contaminated']}/23 个孔态的 S² 偏离双重态值超过 0.05。",
+    )
+    sub(403, "两组样本分别验收", "首图保留已验证的 PBE0 路线")
+    a, b = (d["lines"][k] for k in ("xps14", "xps16"))
+    table(
+        420,
+        [125, 94, 102, 91, 103],
+        ["逐线 MAE / eV", "PBE0", "文献 SCAN", "文献 evGW₀", "优于 SCAN"],
+        [
+            [
+                label,
+                f"{r['atomx']['mae']:.4f}",
+                f"{sc:.4f}",
+                f"{gw:.4f}",
+                f"{wins}/{r['n']}",
+            ]
+            for label, r, sc, gw, wins in [
+                (
+                    "原 14 线",
+                    a,
+                    s["scan14"]["mae"],
+                    a["reference"]["mae"],
+                    s["scan14"]["atomx_wins"],
+                ),
+                ("新增 16 线", b, b["reference"]["mae"], b["evGW0"]["mae"], b["wins"]),
+            ]
+        ],
+        h=23,
+        em=(1,),
+    )
+    lines(
+        512,
+        "末列按 PBE0 的绝对误差严格小于 SCAN 的线数统计。两组使用各自原有的基组约定，未合并打分。",
+    )
+    sub(559, "复用同一几何上的八重对称库仑积分", "N₂ 基态和两处独立芯孔   /   单核")
+    t = s["timing"]
+    lines(
+        584,
+        f"重算、共享、共享、重算四次墙钟依次为 {', '.join(f'{x:.3f}' for x in t['wall_s'])} 秒。每次均从几何开始。",
+        f"两次配对比值为 {t['speedups'][0]:.3f} 和 {t['speedups'][1]:.3f}。并行负载下收益很小，不能外推至全部分子。",
+        f"九分子全释放五核计算，两格用时分别为 {s['wall_s'][0]:.2f} 和 {s['wall_s'][1]:.2f} 秒。积分格改变，二者不做提速比较。",
+    )
+    takeaway(
+        688,
+        "主计算仍落后于新增组的文献 SCAN",
+        "全释放 UKS 的逐分子和最大误差更小，但逐线均值、网格和自旋检查未全通过。没有更换生产默认值。",
+    )
+    finish(
+        38,
+        ("CORE65", DOI + "10.1021/acs.jpclett.9b03423.s001"),
+        ("Jana 与 Herbert", DOI + "10.1063/5.0134459"),
+        ("位点与自旋", NOW + "non_xas/uks.md"),
+        ("计算与计时", NOW + "spectra_atlas/xps_pair.md"),
+    )
+
+
 def main(path):
     global c
     d = load()
@@ -3170,6 +3533,10 @@ def main(path):
     thermal_bath_page()
     sample_bath_page(d)
     reuse_page()
+    paired_emission(d)
+    paired_windows(d)
+    paired_thermal(d)
+    paired_ionization(d)
     c.save()
 
 

@@ -164,7 +164,7 @@ class Chart:
         self.p.text(self.x, self.y + 218, context, 11.5, GREY, limit=WIDTH)
 
 
-def headline(p, z, lines):
+def headline(p, z, lines, pairs):
     p.rect(0, 0, W, 91, NAVY)
     p.rect(PAD, 25, 6, 40, "#68D4BE")
     p.text(PAD + 19, 54, "atomx    /    全谱实验偏差与领域代码对照", 30, WHITE, True)
@@ -176,12 +176,12 @@ def headline(p, z, lines):
         "#C4DADC",
     )
     p.text(
-        W - PAD, 42, "01   /   34     ·     2027.01.02", 13, "#96DDD1", True, "right"
+        W - PAD, 42, "01   /   38     ·     2027.01.02", 13, "#96DDD1", True, "right"
     )
     p.text(
         W - PAD,
         72,
-        "SOTA 参照含外部代码和文献理论。蓝色为模型对照，不进入外码胜负。",
+        "Kα 采用新研究方案。实验不确定度可能改变与 NIST 的排名。详见第 35–38 页。",
         13,
         WHITE,
         align="right",
@@ -206,7 +206,6 @@ def headline(p, z, lines):
     for k, label, method in [
         ("xps14", "分子 1s XPS   /   原 14 线", "evGW₀"),
         ("xps16", "分子 1s XPS   /   新增 16 线", "SCAN"),
-        ("ka", "Kα 发射   /   12 元素 24 线", "NIST Theory"),
     ]:
         row = lines[k]
         items.append(
@@ -217,6 +216,15 @@ def headline(p, z, lines):
                 f"{method} {row['reference']['mae']:.3f}    atomx 均差 {row['atomx']['mean']:+.3f}",
             )
         )
+    ka = pairs["ka"]["comparison"]
+    items.append(
+        (
+            "Kα 新方案   /   12 元素 24 线",
+            f"{ka['paired']['mae_eV']:.3f}",
+            "MAE / eV",
+            f"旧 {ka['C+B']['mae_eV']:.3f}    NIST {ka['theory']['mae_eV']:.3f}    FAC {ka['fac']['mae_eV']:.3f}",
+        )
+    )
     p.rect(0, 91, W, 105, PALE)
     for i, (name, v, unit, ref) in enumerate(items):
         x = PAD + 333 * i
@@ -253,14 +261,14 @@ def spectra(p, d):
         p,
         2,
         "Cu K EXAFS   ·   k²χ 对 k / Å⁻¹",
-        [("实验", INK), ("atomx + 卫星", AX), ("FEFF10 原生", REF)],
+        [("实验", INK), ("atomx + 卫星", AX), ("FEFF10 同核", REF)],
     )
     q.axes(range(3, 10), [-6, -3, 0, 3, 5])
-    q.spectra(d["cu"], REF)
+    q.spectra([*d["cu"][:3], d["cu_kernel"]], REF)
     h = z["cu"]["high"]
     q.caption(
         f"7–9 Å⁻¹ 的 R 为 {h['atomx']['R293']:.4f}，FEFF10 同核 {h['kernel']['R293']:.4f}",
-        f"17 项相关对照中，全窗 {z['cu']['full']['kernel']['wins']} 项优于同核，高 k 区 {h['kernel']['wins']} 项。",
+        f"5–7 Å⁻¹ 振幅不足，贡献全窗净差 +{d['pairs']['cu']['mid5']['share'] * d['pairs']['cu']['mid5']['gap']:.4f}。高 k 区 17/17 胜。",
     )
     q = Chart(
         p,
@@ -273,7 +281,7 @@ def spectra(p, d):
     q.spectra(si["series"], REF)
     q.caption(
         f"46 点 R 为 {si['atomx']['R']:.4f}，exciting 为 {si['exciting']['R']:.4f}",
-        f"12³ 网格未收敛。MAE 为 {si['atomx']['MAE']:.2f}，高于 exciting 的 {si['exciting']['MAE']:.2f}。",
+        f"另测 186 点 R 为 {d['pairs']['si']['runs']['12']['atomx']['imag']['R']:.4f} 对 {d['pairs']['si']['runs']['12']['exciting']['imag']['R']:.4f}。12³ 网格未收敛。",
     )
     q = Chart(p, 4, "EELS 与 ELNES   ·   谱形 r", [("主模型", AX), ("模型对照", CTRL)])
     q.axes(
@@ -301,7 +309,7 @@ def positions(p, d):
             "xps14",
             "XPS 原 14 线   ·   ΔE / eV",
             "evGW₀",
-            [-0.5, -0.25, 0, 0.25, 0.5],
+            [-0.6, -0.3, 0, 0.3, 0.6],
         ),
         (
             6,
@@ -310,13 +318,28 @@ def positions(p, d):
             "SCAN ΔSCF · 全解收缩 TZVP",
             [-0.7, -0.35, 0, 0.35, 0.7],
         ),
-        (7, "ka", "Kα 双线   ·   ΔE / eV", "NIST Theory", [-3, -2, -1, 0, 1]),
+        (7, "ka", "Kα 双线   ·   ΔE / eV", "NIST Theory", [-5, -3, -1, 0, 1]),
     ]:
         row = d["lines"][key]
         n = row["n"]
         legend = [("atomx C+B" if key == "ka" else "atomx + PySCF", AX), (label, REF)]
         trials = [(row["atomx"]["signed"], AX), (row["reference"]["signed"], REF)]
-        if key == "xps16":
+        if key == "ka":
+            ka = d["pairs"]["ka"]
+            legend = [
+                ("atomx 磁响应", AX),
+                ("NIST Theory", REF),
+                ("FAC 单组态", VIOLET),
+            ]
+            trials = [
+                (ka["paired"], AX),
+                (row["reference"]["signed"], REF),
+                (ka["fac"], VIOLET),
+            ]
+        elif key == "xps14":
+            legend.append(("SCAN ΔSCF", VIOLET))
+            trials.append((d["pairs"]["xps"]["scan14"]["signed"], VIOLET))
+        elif key == "xps16":
             legend.append(("evGW₀", VIOLET))
             trials.append((row["evGW0"]["signed"], VIOLET))
         q = Chart(p, i, title, legend)
@@ -331,28 +354,31 @@ def positions(p, d):
         main = row["atomx"]
         lead = f"RMSE {main['rmse']:.3f} eV，最大绝对偏差 {main['max_abs']:.3f} eV"
         if key == "ka":
-            note = f"左 KL₂，右 KL₃。{row['wins']}/{n} 线比 NIST 理论更近，排除 Ne。"
+            lead = f"左 KL₂，右 KL₃。{ka['wins']}/{n} 线比 NIST 理论更接近实测"
+            note = f"对 FAC 为 {ka['fac_wins']}/{n}。最大误差 {ka['comparison']['paired']['max_eV']:.3f} eV，Hg 劈裂仍差。"
         elif key == "xps16":
             note = f"优于 SCAN {row['wins']}/{n}，优于 evGW₀ {row['evGW0']['wins']}/{n}。两项均为文献值。"
         else:
-            note = f"按原序保留 9 分子，{row['wins']}/{n} 线优于文献 evGW₀。"
+            note = f"较 evGW₀ 有 {row['wins']}/{n} 线更近。SCAN 的 MAE 为 {d['pairs']['xps']['scan14']['mae']:.3f} eV。"
         q.caption(lead, note)
     q = Chart(
         p,
         8,
         "Ce 气相与晶体   ·   相对偏差 / %",
-        [("气相或垂直线", AX), ("连续边带峰", CTRL)],
+        [("气相或垂直线", AX), ("力比模型边带峰", CTRL)],
     )
     names = ["0→2", "0→3", "1→3", "膜Ⅰ", "膜Ⅱ", "EFGⅠ", "EFGⅡ"]
     q.axes(range(1, 8), [-4, -3, -2, -1, 0, 1], names, (0.5, 7.5))
     ce = d["cover"]["ce"]
     for j, mode in enumerate(("vertical", "count")):
-        values = ce["gas"]["relative"] if not j else []
-        values = (
-            values
-            + ce["bands"]["film"][mode]["relative"]
-            + ce["bands"]["paterek"][mode]["relative"]
-        )
+        values = [] if j else list(ce["gas"]["relative"])
+        for sample in ("film", "paterek"):
+            band = (
+                d["pairs"]["ce"]["transfer"]["bands"][sample]
+                if j
+                else ce["bands"][sample][mode]
+            )
+            values.extend(band["relative"])
         for idx, v in enumerate(values, 4 if j else 1):
             x, y = q.position(idx, 100 * v)
             x += 5 if j else -5
@@ -395,22 +421,23 @@ def profiles(p, d):
         f"薄样 401.75 eV，峰高归一。21 峰 MAE {n['peak_mae_meV']['coherent_eV']:.1f} 对 {n['peak_mae_meV']['two_step_eV']:.1f} meV。",
     )
     film = d["cover"]["ce"]["film"]
+    new = d["pairs"]["ce"]["transfer"]
     q = Chart(
         p,
         11,
         "Ce:YAG 薄膜   ·   吸光度对波长 / nm",
-        [("实验", INK), ("atomx 共享声子浴", AX)],
+        [("实验", INK), ("atomx 力比模型", AX)],
     )
     q.axes([300, 350, 400, 450, 500, 550], [-0.1, 0.25, 0.6, 1])
-    q.spectra(film["series"])
-    e, a = film["areas"]
+    q.spectra([*film["series"][:2], new["profile"]])
+    e, a = film["areas"][0], new["area"]
     q.caption(
-        f"窗内 r {film['r']:.3f}，全谱面积比 {a:.4f}，实验 {e:.4f}",
+        f"窗内 r {new['r']:.3f}，全谱面积比 {a:.4f}，实验 {e:.4f}",
         "10 μm 情景，各自峰高归一。全谱 56 点，窗内 36 点。",
     )
     t = d["cover"]["ce"]["thermal"]
     q = Chart(
-        p, 12, "Ce:YAG 陶瓷   ·   吸收比", [("实验", INK), ("atomx 共享声子浴", AX)]
+        p, 12, "Ce:YAG 陶瓷   ·   吸收比", [("实验", INK), ("atomx 力比模型", AX)]
     )
     q.axes(
         range(1, 5),
@@ -418,10 +445,10 @@ def profiles(p, d):
         ["冷 340/460", "热 340/460", "340 热/冷", "460 热/冷"],
         (0.5, 4.5),
     )
-    q.bars([(t["measured"], INK), (t["model"], AX)])
+    q.bars([(t["measured"], INK), (new["ratios"], AX)])
     q.caption(
-        "低温 340/460 比值仅为实验的约四分之一",
-        "123 与 473 K。比值改善源于 460 nm 预测吸收下降更多。",
+        f"123 K 吸收比 {new['ratios'][0]:.4f}，实验 {t['measured'][0]:.4f}",
+        f"340 nm 预测吸收从 {t['cold'][0]:.2f} 增至 {new['cold'][0]:.2f} cm⁻¹。两带间距退化。",
     )
 
 
@@ -554,7 +581,7 @@ def draw(canvas, d, runs):
     canvas.bookmarkPage("1")
     canvas.addOutlineEntry("全谱实验偏差与领域代码对照", "1")
     p = Plate(canvas, runs)
-    headline(p, d["cover"], d["lines"])
+    headline(p, d["cover"], d["lines"], d["pairs"])
     spectra(p, d)
     positions(p, d)
     profiles(p, d)
@@ -572,7 +599,7 @@ def draw(canvas, d, runs):
     p.text(
         PAD + 52,
         1320,
-        "回顾性验证。黑色为实验，青色为 atomx 或联合计算，橙色与紫色为外码或文献理论。分图中的蓝色为内部方案。XPS 使用 PySCF，新增组解收缩重原子 s 轨道。第 2–34 页为分项证据。",
+        "回顾性验证。黑色为实验，青色为 atomx 或联合计算，橙色与紫色为外码或文献理论。分图中的蓝色为内部方案。XPS 使用 PySCF，新增组解收缩重原子 s 轨道。第 35–38 页给出本轮对照和未过项。",
         12,
         GREY,
     )
@@ -592,14 +619,17 @@ def draw(canvas, d, runs):
         ("分图数值与样本顺序", "spectra_atlas/evidence.json"),
         ("39 项清单", "spectra_atlas/overview.json"),
         ("实验数据库", "experimental_spectra/README.md"),
-        ("原子线", "gw_feedback/radial.md"),
+        ("Kα 复核", "nist_causal/hg_pair.md"),
+        ("Cu 归因", "spectra_atlas/cu_pair.md"),
+        ("独立 Si", "spectra_atlas/si_pair.md"),
+        ("Ce 双带", "branch_physics/ce_pair.md"),
         ("散射与跃迁", "systematic_xray_2026_10_02/README.md"),
     ]:
         x = p.link(x, 1365, name, path)
     p.text(
         W - PAD,
         1365,
-        "ATOMX     /     EXPERIMENT   +   THEORY     ·     01 / 34",
+        "ATOMX     /     EXPERIMENT   +   THEORY     ·     01 / 38",
         11,
         GREY,
         True,

@@ -4,9 +4,14 @@
 
 [![实验、atomx 与外部代码或文献理论，12 个分图和补充核验](overview_zh.png)](overview_zh.png)
 
-首页每项统计使用自己的观测量。原 14 条 XPS 的逐线 MAE 为 0.116 eV，文献 evGW₀ 为 0.241 eV。另 16 条的 MAE 为 0.147 eV，低于 evGW₀ 的 0.285 eV，高于全解收缩 SCAN 的 0.118 eV。12 元素 Kα 在 24 条线中有 13 条偏差小于 NIST 同表理论，MAE 却为 0.517 对 0.358 eV。绝对线位和峰形各自计分。没有跨量纲胜率。
+**[实验与理论对照 PDF，38 页](atomx_spectra_zh.pdf)**。首页的 12 个分图按各自观测量统计。本次以 `439d169a` 为基线，在已有测量上检验新模型，并增补一份独立硅光学实验。保留旧版及失败方案，没有根据实测值平移、拟合或替换个别元素。新增内容是研究性对照，原求解器默认值保持不变。
 
-**[实验与理论对照 PDF，34 页](atomx_spectra_zh.pdf)** 第 30–34 页给出[含交换的静态屏蔽](../branch_physics/ce_wstar.md)、[动态直接环](../branch_physics/ce_dring.md)、[轴向 Al 的解析响应](../branch_physics/ce_nucresp.md)、[声子与无序的逐样品检验](../branch_physics/ce_dephase.md)和[同一原始谱的位移场计时](../branch_physics/ce_reuse.md)。谱形改进与全程计时使用不同的光学模型，不能合并计分。
+- **第 35 页**　[逐孔磁场响应](../nist_causal/hg_pair.md)与[FAC 实算](fac_pair.md)。对 NIST Direct 的 Kα 24 条线，逐线 MAE 从 0.517 降到 0.262 eV，同表 Theory 0.358 eV，FAC 单组态 2.091 eV。16 条线比 Theory 更接近实验中心值。最大误差与实验不确定度检验尚未通过，Hg 的劈裂偏差升至 +0.892 eV。
+- **第 36 页**　[铜箔同核窗口](cu_pair.md)与[第二份硅椭偏实验](si_pair.md)。Cu 全窗 R 为 0.08240，FEFF10 原生 0.15278、加同核 0.06420。5–7 Å⁻¹ 振幅仍不足。硅在新增 186 点上的虚部 R 落后于 exciting，换用共同 38 点会改变排序。
+- **第 37 页**　[Ce:YAG 态依赖声子耦合](../branch_physics/ce_pair.md)。参考膜双带面积比为 0.18269，实验 0.18340。低温 340 nm 的模型绝对值升高，340/460 仍只及实测约 28%。两片样品间距误差都扩大。局域热迹的 73–88 倍仅适用于这一计算步骤。
+- **第 38 页**　[两组分子 XPS](xps_pair.md)。原 14 线与新增 16 线 PBE0 的 MAE 为 0.116 和 0.147 eV，对应文献全解收缩 SCAN 为 0.144 和 0.118 eV。新增组的同基组 SCAN 重算为 0.123 eV，未通过网格与自旋检查。
+
+第 30–34 页给出[含交换的静态屏蔽](../branch_physics/ce_wstar.md)、[动态直接环](../branch_physics/ce_dring.md)、[轴向 Al 的解析响应](../branch_physics/ce_nucresp.md)、[声子与无序的逐样品检验](../branch_physics/ce_dephase.md)和[同一原始谱的位移场计时](../branch_physics/ce_reuse.md)。谱形改进与全程计时使用不同的光学模型，不能合并计分。
 
 第 26–29 页对照[两份样品的极点和逐带误差](../branch_physics/ce_localpole.md)、[33 个几何的曲率](../branch_physics/ce_khess.md)、[低温点吸收与展宽下界](../branch_physics/ce_cold.md)和[含基态的交替计时](../branch_physics/ce_overlap.md)。
 

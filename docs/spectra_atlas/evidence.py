@@ -12,7 +12,7 @@ import numpy as np
 from docs.branch_physics import rixs_n2
 from docs.gw_feedback import feedback
 from docs.non_xas import compare
-from docs.spectra_atlas import build, lines, loss, overview
+from docs.spectra_atlas import build, cu_pair, lines, loss, overview, pairs
 from docs.spectra_tier2.satellites import figure
 from scripts.experimental_spectra import records
 
@@ -125,14 +125,24 @@ def evidence():
     cover = overview.summary()
     if cover != read("spectra_atlas/overview.json"):
         raise ValueError("changed record, score or linked source on the first page")
+    ctl = read("spectra_tier2/satellites/feff_control.json")
+    native, _ = cu_pair.feff_control.spectra(ctl["feff_input"])
+    selected = figure.select(native, "293")[None, :]
+    kernel = cu_pair.channels(selected, cu_pair.sat.kernel())[1][0]
+    np.testing.assert_array_equal(cu[0], cu_pair.K)
+    r = np.sum((kernel - cu[1]) ** 2) / np.sum(cu[1] ** 2)
+    np.testing.assert_allclose(r, rows["293"]["control"]["R"], atol=1e-9, rtol=0)
+    baseline = lines.summary()
     return dict(
         cover=cover,
-        lines=lines.summary(),
+        pairs=pairs.summary(cover, baseline),
+        lines=baseline,
         losses=loss.summary(),
         cohort=original["matched_ids"],
         groups=groups,
         edges=materials,
         cu=np.array(cu).tolist(),
+        cu_kernel=kernel.tolist(),
         cu_score=rows["293"],
         cu_scan=meta["id"],
         si=ordered.tolist(),
@@ -145,6 +155,7 @@ def evidence():
 def inputs():
     files = [
         *overview.SOURCES,
+        *pairs.SOURCES,
         *lines.SOURCES,
         *loss.SOURCES,
         "spectra_atlas/overview.json",

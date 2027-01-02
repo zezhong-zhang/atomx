@@ -1,0 +1,179 @@
+{
+  "cases": {
+    "Hg-3200": {
+      "input_sha256": "63cb4d2ead1635ed36338b3c4bb0f7b19f03f3b58f98c16e8c38449f62ab309d",
+      "levels": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853012\nType\t= 1\nVerbose\t= 1\nHg Z\t=  80.0\nNBlocks\t= 2\nE0\t= 1, -5.21366863E+05\n\nNELE\t= 79\nNLEV\t= 1\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     0     -1  7.08147734E+04 0   600    1 1*1.2*8.3*18.4*32.5*18.6*2       1s1                                              1s+1(1)1\n\nNELE\t= 79\nNLEV\t= 2\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     1     -1  0.00000000E+00 1   600    3 1*2.2*7.3*18.4*32.5*18.6*2       2p5                                              2p+3(3)3\n     2     -1  1.92438415E+03 1   600    1 1*2.2*7.3*18.4*32.5*18.6*2       2p5                                              2p-1(1)1\n",
+      "transitions": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853012\nType\t= 2\nVerbose\t= 1\nHg Z\t=  80.0\nNBlocks\t= 1\n\nNELE\t= 79\nNTRANS\t= 2\nMULTIP\t= -1\nGAUGE\t= 2\nMODE\t= 1\n     0  1      1  3  7.081477E+04  4.160188E-01  4.526268E+16  2.189931E-02\n     0  1      2  1  6.889039E+04  2.100315E-01  2.162625E+16 -1.577607E-02\n",
+      "wall_s": 8.718189822975546,
+      "load": 10.38232421875
+    },
+    "Hg-4800": {
+      "input_sha256": "3b68c516e7191f9ff3db943d77200e7a8c4c4122be53b1a79a9e10ea95c64cb4",
+      "levels": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853020\nType\t= 1\nVerbose\t= 1\nHg Z\t=  80.0\nNBlocks\t= 2\nE0\t= 1, -5.21366874E+05\n\nNELE\t= 79\nNLEV\t= 1\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     0     -1  7.08147779E+04 0   600    1 1*1.2*8.3*18.4*32.5*18.6*2       1s1                                              1s+1(1)1\n\nNELE\t= 79\nNLEV\t= 2\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     1     -1  0.00000000E+00 1   600    3 1*2.2*7.3*18.4*32.5*18.6*2       2p5                                              2p+3(3)3\n     2     -1  1.92438391E+03 1   600    1 1*2.2*7.3*18.4*32.5*18.6*2       2p5                                              2p-1(1)1\n",
+      "transitions": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853020\nType\t= 2\nVerbose\t= 1\nHg Z\t=  80.0\nNBlocks\t= 1\n\nNELE\t= 79\nNTRANS\t= 2\nMULTIP\t= -1\nGAUGE\t= 2\nMODE\t= 1\n     0  1      1  3  7.081478E+04  4.160185E-01  4.526265E+16  2.189931E-02\n     0  1      2  1  6.889039E+04  2.100317E-01  2.162627E+16 -1.577608E-02\n",
+      "wall_s": 13.175520629039966,
+      "load": 10.60009765625
+    },
+    "Yb-3200": {
+      "input_sha256": "82c956019d14e18ca75fd27360b3698ab964536de52bb145f75c8e57278fcd47",
+      "levels": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853034\nType\t= 1\nVerbose\t= 1\nYb Z\t=  70.0\nNBlocks\t= 2\nE0\t= 1, -3.73222132E+05\n\nNELE\t= 69\nNLEV\t= 1\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     0     -1  5.23851207E+04 0   600    1 1*1.2*8.3*18.4*32.5*8.6*2        1s1                                              1s+1(1)1\n\nNELE\t= 69\nNLEV\t= 2\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     1     -1  0.00000000E+00 1   600    3 1*2.2*7.3*18.4*32.5*8.6*2        2p5                                              2p+3(3)3\n     2     -1  1.03437613E+03 1   600    1 1*2.2*7.3*18.4*32.5*8.6*2        2p5                                              2p-1(1)1\n",
+      "transitions": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853034\nType\t= 2\nVerbose\t= 1\nYb Z\t=  70.0\nNBlocks\t= 1\n\nNELE\t= 69\nNTRANS\t= 2\nMULTIP\t= -1\nGAUGE\t= 2\nMODE\t= 1\n     0  1      1  3  5.238512E+04  4.328738E-01  2.577251E+16  2.597243E-02\n     0  1      2  1  5.135074E+04  2.187502E-01  1.251473E+16 -1.864820E-02\n",
+      "wall_s": 7.377805834985338,
+      "load": 10.63232421875
+    },
+    "Yb-4800": {
+      "input_sha256": "9b1a79de7f1113057b6e93e42b629952a217d7a1a699acadc35a04af82f39b5f",
+      "levels": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853041\nType\t= 1\nVerbose\t= 1\nYb Z\t=  70.0\nNBlocks\t= 2\nE0\t= 1, -3.73222133E+05\n\nNELE\t= 69\nNLEV\t= 1\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     0     -1  5.23851209E+04 0   600    1 1*1.2*8.3*18.4*32.5*8.6*2        1s1                                              1s+1(1)1\n\nNELE\t= 69\nNLEV\t= 2\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     1     -1  0.00000000E+00 1   600    3 1*2.2*7.3*18.4*32.5*8.6*2        2p5                                              2p+3(3)3\n     2     -1  1.03437592E+03 1   600    1 1*2.2*7.3*18.4*32.5*8.6*2        2p5                                              2p-1(1)1\n",
+      "transitions": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853041\nType\t= 2\nVerbose\t= 1\nYb Z\t=  70.0\nNBlocks\t= 1\n\nNELE\t= 69\nNTRANS\t= 2\nMULTIP\t= -1\nGAUGE\t= 2\nMODE\t= 1\n     0  1      1  3  5.238512E+04  4.328736E-01  2.577250E+16  2.597243E-02\n     0  1      2  1  5.135074E+04  2.187503E-01  1.251474E+16 -1.864820E-02\n",
+      "wall_s": 10.855004113051109,
+      "load": 10.30078125
+    },
+    "Ba-3200": {
+      "input_sha256": "ef4fed46c7ea4f75897fe5362f51033755460be4381c281f55253832594001d0",
+      "levels": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853052\nType\t= 1\nVerbose\t= 1\nBa Z\t=  56.0\nNBlocks\t= 2\nE0\t= 1, -2.15830763E+05\n\nNELE\t= 55\nNLEV\t= 1\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     0     -1  3.21903522E+04 0   600    1 1*1.2*8.3*18.4*18.5*8.6*2        1s1                                              1s+1(1)1\n\nNELE\t= 55\nNLEV\t= 2\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     1     -1  0.00000000E+00 1   600    3 1*2.2*7.3*18.4*18.5*8.6*2        2p5                                              2p+3(3)3\n     2     -1  3.76484790E+02 1   600    1 1*2.2*7.3*18.4*18.5*8.6*2        2p5                                              2p-1(1)1\n",
+      "transitions": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853052\nType\t= 2\nVerbose\t= 1\nBa Z\t=  56.0\nNBlocks\t= 1\n\nNELE\t= 55\nNTRANS\t= 2\nMULTIP\t= -1\nGAUGE\t= 2\nMODE\t= 1\n     0  1      1  3  3.219035E+04  4.463163E-01  1.003399E+16  3.364298E-02\n     0  1      2  1  3.181387E+04  2.255227E-01  4.952252E+15 -2.405597E-02\n",
+      "wall_s": 6.006960805039853,
+      "load": 10.0361328125
+    },
+    "Ba-4800": {
+      "input_sha256": "d81a894a8d8d3a1837545057ee57a021cd5397e67969fa2b86815b34f86cb187",
+      "levels": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853058\nType\t= 1\nVerbose\t= 1\nBa Z\t=  56.0\nNBlocks\t= 2\nE0\t= 1, -2.15830765E+05\n\nNELE\t= 55\nNLEV\t= 1\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     0     -1  3.21903535E+04 0   600    1 1*1.2*8.3*18.4*18.5*8.6*2        1s1                                              1s+1(1)1\n\nNELE\t= 55\nNLEV\t= 2\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     1     -1  0.00000000E+00 1   600    3 1*2.2*7.3*18.4*18.5*8.6*2        2p5                                              2p+3(3)3\n     2     -1  3.76484715E+02 1   600    1 1*2.2*7.3*18.4*18.5*8.6*2        2p5                                              2p-1(1)1\n",
+      "transitions": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853058\nType\t= 2\nVerbose\t= 1\nBa Z\t=  56.0\nNBlocks\t= 1\n\nNELE\t= 55\nNTRANS\t= 2\nMULTIP\t= -1\nGAUGE\t= 2\nMODE\t= 1\n     0  1      1  3  3.219035E+04  4.463161E-01  1.003399E+16  3.364297E-02\n     0  1      2  1  3.181387E+04  2.255228E-01  4.952254E+15 -2.405597E-02\n",
+      "wall_s": 8.727278741076589,
+      "load": 9.642578125
+    },
+    "Xe-3200": {
+      "input_sha256": "a03d922a903d64d2713bd4e62868f96f0f4a90404f056c07ba44de4a20066a59",
+      "levels": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853067\nType\t= 1\nVerbose\t= 1\nXe Z\t=  54.0\nNBlocks\t= 2\nE0\t= 1, -1.97592294E+05\n\nNELE\t= 53\nNLEV\t= 1\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     0     -1  2.97759956E+04 0   501    1 1*1.2*8.3*18.4*18.5*8            1s1                                              1s+1(1)1\n\nNELE\t= 53\nNLEV\t= 2\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     1     -1  0.00000000E+00 1   501    3 1*2.2*7.3*18.4*18.5*8            2p5                                              2p+3(3)3\n     2     -1  3.20062276E+02 1   501    1 1*2.2*7.3*18.4*18.5*8            2p5                                              2p-1(1)1\n",
+      "transitions": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853067\nType\t= 2\nVerbose\t= 1\nXe Z\t=  54.0\nNBlocks\t= 1\n\nNELE\t= 53\nNTRANS\t= 2\nMULTIP\t= -1\nGAUGE\t= 2\nMODE\t= 1\n     0  1      1  3  2.977600E+04  4.473813E-01  8.605776E+15  3.502207E-02\n     0  1      2  1  2.945593E+04  2.260183E-01  4.254698E+15 -2.502772E-02\n",
+      "wall_s": 5.723555697011761,
+      "load": 9.4306640625
+    },
+    "Xe-4800": {
+      "input_sha256": "03b49052ebc6acbfe52a64aa4463c15b4506b1e851b2a3557975a25d726b5f68",
+      "levels": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853072\nType\t= 1\nVerbose\t= 1\nXe Z\t=  54.0\nNBlocks\t= 2\nE0\t= 1, -1.97592298E+05\n\nNELE\t= 53\nNLEV\t= 1\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     0     -1  2.97760028E+04 0   501    1 1*1.2*8.3*18.4*18.5*8            1s1                                              1s+1(1)1\n\nNELE\t= 53\nNLEV\t= 2\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     1     -1  0.00000000E+00 1   501    3 1*2.2*7.3*18.4*18.5*8            2p5                                              2p+3(3)3\n     2     -1  3.20062299E+02 1   501    1 1*2.2*7.3*18.4*18.5*8            2p5                                              2p-1(1)1\n",
+      "transitions": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853072\nType\t= 2\nVerbose\t= 1\nXe Z\t=  54.0\nNBlocks\t= 1\n\nNELE\t= 53\nNTRANS\t= 2\nMULTIP\t= -1\nGAUGE\t= 2\nMODE\t= 1\n     0  1      1  3  2.977600E+04  4.473813E-01  8.605778E+15  3.502206E-02\n     0  1      2  1  2.945594E+04  2.260184E-01  4.254702E+15 -2.502773E-02\n",
+      "wall_s": 8.652487089973874,
+      "load": 9.37744140625
+    },
+    "Cd-3200": {
+      "input_sha256": "81f6d4e333b231c3e594c2cb2943e91cf46c63fae975f5e3c20d9d27f0b058e2",
+      "levels": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853081\nType\t= 1\nVerbose\t= 1\nCd Z\t=  48.0\nNBlocks\t= 2\nE0\t= 1, -1.48480672E+05\n\nNELE\t= 47\nNLEV\t= 1\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     0     -1  2.31716063E+04 0   500    1 1*1.2*8.3*18.4*18.5*2            1s1                                              1s+1(1)1\n\nNELE\t= 47\nNLEV\t= 2\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     1     -1  0.00000000E+00 1   500    3 1*2.2*7.3*18.4*18.5*2            2p5                                              2p+3(3)3\n     2     -1  1.89516650E+02 1   500    1 1*2.2*7.3*18.4*18.5*2            2p5                                              2p-1(1)1\n",
+      "transitions": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853081\nType\t= 2\nVerbose\t= 1\nCd Z\t=  48.0\nNBlocks\t= 1\n\nNELE\t= 47\nNTRANS\t= 2\nMULTIP\t= -1\nGAUGE\t= 2\nMODE\t= 1\n     0  1      1  3  2.317161E+04  4.489500E-01  5.229857E+15  3.977012E-02\n     0  1      2  1  2.298209E+04  2.266505E-01  2.597259E+15 -2.837393E-02\n",
+      "wall_s": 4.885763810947537,
+      "load": 9.5078125
+    },
+    "Cd-4800": {
+      "input_sha256": "8232ff47a64e2460aa3e2dbe43ed302fbcd94a93f15d437868cbd24a83513037",
+      "levels": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853086\nType\t= 1\nVerbose\t= 1\nCd Z\t=  48.0\nNBlocks\t= 2\nE0\t= 1, -1.48480675E+05\n\nNELE\t= 47\nNLEV\t= 1\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     0     -1  2.31716071E+04 0   500    1 1*1.2*8.3*18.4*18.5*2            1s1                                              1s+1(1)1\n\nNELE\t= 47\nNLEV\t= 2\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     1     -1  0.00000000E+00 1   500    3 1*2.2*7.3*18.4*18.5*2            2p5                                              2p+3(3)3\n     2     -1  1.89516642E+02 1   500    1 1*2.2*7.3*18.4*18.5*2            2p5                                              2p-1(1)1\n",
+      "transitions": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853086\nType\t= 2\nVerbose\t= 1\nCd Z\t=  48.0\nNBlocks\t= 1\n\nNELE\t= 47\nNTRANS\t= 2\nMULTIP\t= -1\nGAUGE\t= 2\nMODE\t= 1\n     0  1      1  3  2.317161E+04  4.489499E-01  5.229856E+15  3.977011E-02\n     0  1      2  1  2.298209E+04  2.266506E-01  2.597260E+15 -2.837394E-02\n",
+      "wall_s": 7.883842669078149,
+      "load": 9.82421875
+    },
+    "Pd-3200": {
+      "input_sha256": "91e46ed27cb0d4511305ef9cb7f0e8603d5cfd63bfdc95fa596da638715de639",
+      "levels": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853094\nType\t= 1\nVerbose\t= 1\nPd Z\t=  46.0\nNBlocks\t= 2\nE0\t= 1, -1.33933353E+05\n\nNELE\t= 45\nNLEV\t= 1\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     0     -1  2.11752215E+04 0   402    1 1*1.2*8.3*18.4*18                1s1                                              1s+1(1)1\n\nNELE\t= 45\nNLEV\t= 2\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     1     -1  0.00000000E+00 1   402    3 1*2.2*7.3*18.4*18                2p5                                              2p+3(3)3\n     2     -1  1.56885643E+02 1   402    1 1*2.2*7.3*18.4*18                2p5                                              2p-1(1)1\n",
+      "transitions": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853094\nType\t= 2\nVerbose\t= 1\nPd Z\t=  46.0\nNBlocks\t= 1\n\nNELE\t= 45\nNTRANS\t= 2\nMULTIP\t= -1\nGAUGE\t= 2\nMODE\t= 1\n     0  1      1  3  2.117522E+04  4.488722E-01  4.366749E+15  4.159904E-02\n     0  1      2  1  2.101834E+04  2.265483E-01  2.171386E+15 -2.966315E-02\n",
+      "wall_s": 6.594808425987139,
+      "load": 9.99853515625
+    },
+    "Pd-4800": {
+      "input_sha256": "cbaf077fc0ff3205982f745c151b385bb66b102e794913db4271d66cb12fc297",
+      "levels": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853100\nType\t= 1\nVerbose\t= 1\nPd Z\t=  46.0\nNBlocks\t= 2\nE0\t= 1, -1.33933359E+05\n\nNELE\t= 45\nNLEV\t= 1\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     0     -1  2.11752221E+04 0   402    1 1*1.2*8.3*18.4*18                1s1                                              1s+1(1)1\n\nNELE\t= 45\nNLEV\t= 2\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     1     -1  0.00000000E+00 1   402    3 1*2.2*7.3*18.4*18                2p5                                              2p+3(3)3\n     2     -1  1.56885818E+02 1   402    1 1*2.2*7.3*18.4*18                2p5                                              2p-1(1)1\n",
+      "transitions": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853100\nType\t= 2\nVerbose\t= 1\nPd Z\t=  46.0\nNBlocks\t= 1\n\nNELE\t= 45\nNTRANS\t= 2\nMULTIP\t= -1\nGAUGE\t= 2\nMODE\t= 1\n     0  1      1  3  2.117522E+04  4.488721E-01  4.366748E+15  4.159904E-02\n     0  1      2  1  2.101834E+04  2.265483E-01  2.171386E+15 -2.966315E-02\n",
+      "wall_s": 8.83917503291741,
+      "load": 10.60791015625
+    },
+    "Sr-3200": {
+      "input_sha256": "d22c715cc61c8b060b27cf8173f4ca01f3b53bc9eee7e5c93f0c4bdf41f0007e",
+      "levels": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853109\nType\t= 1\nVerbose\t= 1\nSr Z\t=  38.0\nNBlocks\t= 2\nE0\t= 1, -8.44501694E+04\n\nNELE\t= 37\nNLEV\t= 1\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     0     -1  1.41631665E+04 0   500    1 1*1.2*8.3*18.4*8.5*2             1s1                                              1s+1(1)1\n\nNELE\t= 37\nNLEV\t= 2\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     1     -1  0.00000000E+00 1   500    3 1*2.2*7.3*18.4*8.5*2             2p5                                              2p+3(3)3\n     2     -1  6.71185519E+01 1   500    1 1*2.2*7.3*18.4*8.5*2             2p5                                              2p-1(1)1\n",
+      "transitions": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853109\nType\t= 2\nVerbose\t= 1\nSr Z\t=  38.0\nNBlocks\t= 1\n\nNELE\t= 37\nNTRANS\t= 2\nMULTIP\t= -1\nGAUGE\t= 2\nMODE\t= 1\n     0  1      1  3  1.416317E+04  4.448676E-01  1.936114E+15  5.063737E-02\n     0  1      2  1  1.409605E+04  2.242411E-01  9.666949E+14 -3.603669E-02\n",
+      "wall_s": 4.022288165986538,
+      "load": 10.60791015625
+    },
+    "Sr-4800": {
+      "input_sha256": "3002b22c4ed2465fadcc219289bb50a544c83d09c6bf67fc842c9faefec77580",
+      "levels": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853113\nType\t= 1\nVerbose\t= 1\nSr Z\t=  38.0\nNBlocks\t= 2\nE0\t= 1, -8.44501696E+04\n\nNELE\t= 37\nNLEV\t= 1\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     0     -1  1.41631665E+04 0   500    1 1*1.2*8.3*18.4*8.5*2             1s1                                              1s+1(1)1\n\nNELE\t= 37\nNLEV\t= 2\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     1     -1  0.00000000E+00 1   500    3 1*2.2*7.3*18.4*8.5*2             2p5                                              2p+3(3)3\n     2     -1  6.71184882E+01 1   500    1 1*2.2*7.3*18.4*8.5*2             2p5                                              2p-1(1)1\n",
+      "transitions": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853113\nType\t= 2\nVerbose\t= 1\nSr Z\t=  38.0\nNBlocks\t= 1\n\nNELE\t= 37\nNTRANS\t= 2\nMULTIP\t= -1\nGAUGE\t= 2\nMODE\t= 1\n     0  1      1  3  1.416317E+04  4.448675E-01  1.936114E+15  5.063737E-02\n     0  1      2  1  1.409605E+04  2.242411E-01  9.666949E+14 -3.603669E-02\n",
+      "wall_s": 5.900672071031295,
+      "load": 10.58837890625
+    },
+    "Kr-3200": {
+      "input_sha256": "4f4c27ca79ed8d52ac18c6ba943e36240515edf1241a14739a57226bb456ab77",
+      "levels": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853119\nType\t= 1\nVerbose\t= 1\nKr Z\t=  36.0\nNBlocks\t= 2\nE0\t= 1, -7.41422962E+04\n\nNELE\t= 35\nNLEV\t= 1\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     0     -1  1.26464673E+04 0   401    1 1*1.2*8.3*18.4*8                 1s1                                              1s+1(1)1\n\nNELE\t= 35\nNLEV\t= 2\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     1     -1  0.00000000E+00 1   401    3 1*2.2*7.3*18.4*8                 2p5                                              2p+3(3)3\n     2     -1  5.27634552E+01 1   401    1 1*2.2*7.3*18.4*8                 2p5                                              2p-1(1)1\n",
+      "transitions": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853119\nType\t= 2\nVerbose\t= 1\nKr Z\t=  36.0\nNBlocks\t= 1\n\nNELE\t= 35\nNTRANS\t= 2\nMULTIP\t= -1\nGAUGE\t= 2\nMODE\t= 1\n     0  1      1  3  1.264647E+04  4.428283E-01  1.536573E+15  5.346493E-02\n     0  1      2  1  1.259370E+04  2.231331E-01  7.678043E+14 -3.803131E-02\n",
+      "wall_s": 4.024849181994796,
+      "load": 10.58837890625
+    },
+    "Kr-4800": {
+      "input_sha256": "6f1e3987acd95437b36ca30d9b9c1934f80c53f99a663e224f1442c7fb793492",
+      "levels": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853123\nType\t= 1\nVerbose\t= 1\nKr Z\t=  36.0\nNBlocks\t= 2\nE0\t= 1, -7.41422998E+04\n\nNELE\t= 35\nNLEV\t= 1\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     0     -1  1.26464675E+04 0   401    1 1*1.2*8.3*18.4*8                 1s1                                              1s+1(1)1\n\nNELE\t= 35\nNLEV\t= 2\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     1     -1  0.00000000E+00 1   401    3 1*2.2*7.3*18.4*8                 2p5                                              2p+3(3)3\n     2     -1  5.27635298E+01 1   401    1 1*2.2*7.3*18.4*8                 2p5                                              2p-1(1)1\n",
+      "transitions": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853123\nType\t= 2\nVerbose\t= 1\nKr Z\t=  36.0\nNBlocks\t= 1\n\nNELE\t= 35\nNTRANS\t= 2\nMULTIP\t= -1\nGAUGE\t= 2\nMODE\t= 1\n     0  1      1  3  1.264647E+04  4.428281E-01  1.536573E+15  5.346492E-02\n     0  1      2  1  1.259370E+04  2.231332E-01  7.678045E+14 -3.803131E-02\n",
+      "wall_s": 5.715979619999416,
+      "load": 10.49755859375
+    },
+    "Zn-3200": {
+      "input_sha256": "64d0f93cf34315ef51c59fdcc3ccfb9c9b4a0a42af5b76049839ed3890fc4a28",
+      "levels": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853129\nType\t= 1\nVerbose\t= 1\nZn Z\t=  30.0\nNBlocks\t= 2\nE0\t= 1, -4.77687411E+04\n\nNELE\t= 29\nNLEV\t= 1\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     0     -1  8.63787449E+03 0   400    1 1*1.2*8.3*18.4*2                 1s1                                              1s+1(1)1\n\nNELE\t= 29\nNLEV\t= 2\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     1     -1  0.00000000E+00 1   400    3 1*2.2*7.3*18.4*2                 2p5                                              2p+3(3)3\n     2     -1  2.33324696E+01 1   400    1 1*2.2*7.3*18.4*2                 2p5                                              2p-1(1)1\n",
+      "transitions": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853129\nType\t= 2\nVerbose\t= 1\nZn Z\t=  30.0\nNBlocks\t= 1\n\nNELE\t= 29\nNTRANS\t= 2\nMULTIP\t= -1\nGAUGE\t= 2\nMODE\t= 1\n     0  1      1  3  8.637874E+03  4.331326E-01  7.011553E+14  6.397981E-02\n     0  1      2  1  8.614542E+03  2.179988E-01  3.509927E+14 -4.545137E-02\n",
+      "wall_s": 2.877370542031713,
+      "load": 10.49755859375
+    },
+    "Zn-4800": {
+      "input_sha256": "e1aa7d8ace80da3942fbde4e737939ce142e2222e9d758036aeda327aaa44420",
+      "levels": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853132\nType\t= 1\nVerbose\t= 1\nZn Z\t=  30.0\nNBlocks\t= 2\nE0\t= 1, -4.77687430E+04\n\nNELE\t= 29\nNLEV\t= 1\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     0     -1  8.63787977E+03 0   400    1 1*1.2*8.3*18.4*2                 1s1                                              1s+1(1)1\n\nNELE\t= 29\nNLEV\t= 2\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     1     -1  0.00000000E+00 1   400    3 1*2.2*7.3*18.4*2                 2p5                                              2p+3(3)3\n     2     -1  2.33324717E+01 1   400    1 1*2.2*7.3*18.4*2                 2p5                                              2p-1(1)1\n",
+      "transitions": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853132\nType\t= 2\nVerbose\t= 1\nZn Z\t=  30.0\nNBlocks\t= 1\n\nNELE\t= 29\nNTRANS\t= 2\nMULTIP\t= -1\nGAUGE\t= 2\nMODE\t= 1\n     0  1      1  3  8.637880E+03  4.331331E-01  7.011569E+14  6.397983E-02\n     0  1      2  1  8.614547E+03  2.179991E-01  3.509935E+14 -4.545138E-02\n",
+      "wall_s": 4.209245712962002,
+      "load": 10.5380859375
+    },
+    "Ca-3200": {
+      "input_sha256": "44ad5463c983a8c56f7afa271159143f905ee6831f8e4367697ccc43f0a20e2d",
+      "levels": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853136\nType\t= 1\nVerbose\t= 1\nCa Z\t=  20.0\nNBlocks\t= 2\nE0\t= 1, -1.81295368E+04\n\nNELE\t= 19\nNLEV\t= 1\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     0     -1  3.69048411E+03 0   400    1 1*1.2*8.3*8.4*2                  1s1                                              1s+1(1)1\n\nNELE\t= 19\nNLEV\t= 2\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     1     -1  0.00000000E+00 1   400    3 1*2.2*7.3*8.4*2                  2p5                                              2p+3(3)3\n     2     -1  3.56921001E+00 1   400    1 1*2.2*7.3*8.4*2                  2p5                                              2p-1(1)1\n",
+      "transitions": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853136\nType\t= 2\nVerbose\t= 1\nCa Z\t=  20.0\nNBlocks\t= 1\n\nNELE\t= 19\nNTRANS\t= 2\nMULTIP\t= -1\nGAUGE\t= 2\nMODE\t= 1\n     0  1      1  3  3.690484E+03  3.926486E-01  1.160247E+14  9.319580E-02\n     0  1      2  1  3.686915E+03  1.972551E-01  5.817469E+13 -6.608738E-02\n",
+      "wall_s": 2.2817868179408833,
+      "load": 10.5380859375
+    },
+    "Ca-4800": {
+      "input_sha256": "8a8aaf8adbff4ae05333d50d67859c1bc3fb17dde0190948c5b8083f2fb07b3b",
+      "levels": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853138\nType\t= 1\nVerbose\t= 1\nCa Z\t=  20.0\nNBlocks\t= 2\nE0\t= 1, -1.81295371E+04\n\nNELE\t= 19\nNLEV\t= 1\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     0     -1  3.69048444E+03 0   400    1 1*1.2*8.3*8.4*2                  1s1                                              1s+1(1)1\n\nNELE\t= 19\nNLEV\t= 2\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     1     -1  0.00000000E+00 1   400    3 1*2.2*7.3*8.4*2                  2p5                                              2p+3(3)3\n     2     -1  3.56918145E+00 1   400    1 1*2.2*7.3*8.4*2                  2p5                                              2p-1(1)1\n",
+      "transitions": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853138\nType\t= 2\nVerbose\t= 1\nCa Z\t=  20.0\nNBlocks\t= 1\n\nNELE\t= 19\nNTRANS\t= 2\nMULTIP\t= -1\nGAUGE\t= 2\nMODE\t= 1\n     0  1      1  3  3.690484E+03  3.926485E-01  1.160247E+14  9.319578E-02\n     0  1      2  1  3.686915E+03  1.972551E-01  5.817469E+13 -6.608737E-02\n",
+      "wall_s": 3.1505996769992635,
+      "load": 10.49462890625
+    },
+    "Ar-3200": {
+      "input_sha256": "06968d721b81b83f21ffafa546f9e8ff043b4033cc6cbe54c52ed0a72a037764",
+      "levels": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853141\nType\t= 1\nVerbose\t= 1\nAr Z\t=  18.0\nNBlocks\t= 2\nE0\t= 1, -1.41313657E+04\n\nNELE\t= 17\nNLEV\t= 1\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     0     -1  2.95759161E+03 0   301    1 1*1.2*8.3*8                      1s1                                              1s+1(1)1\n\nNELE\t= 17\nNLEV\t= 2\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     1     -1  0.00000000E+00 1   301    3 1*2.2*7.3*8                      2p5                                              2p+3(3)3\n     2     -1  2.15298117E+00 1   301    1 1*2.2*7.3*8                      2p5                                              2p-1(1)1\n",
+      "transitions": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853141\nType\t= 2\nVerbose\t= 1\nAr Z\t=  18.0\nNBlocks\t= 1\n\nNELE\t= 17\nNTRANS\t= 2\nMULTIP\t= -1\nGAUGE\t= 2\nMODE\t= 1\n     0  1      1  3  2.957592E+03  3.787025E-01  7.187108E+13  1.022388E-01\n     0  1      2  1  2.955439E+03  1.901794E-01  3.604018E+13 -7.247809E-02\n",
+      "wall_s": 2.028220981010236,
+      "load": 10.13427734375
+    },
+    "Ar-4800": {
+      "input_sha256": "7ecd0e436260e3bafc51ea0738cfdb20df419ad4192f087adac93802c54d3110",
+      "levels": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853143\nType\t= 1\nVerbose\t= 1\nAr Z\t=  18.0\nNBlocks\t= 2\nE0\t= 1, -1.41313658E+04\n\nNELE\t= 17\nNLEV\t= 1\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     0     -1  2.95759179E+03 0   301    1 1*1.2*8.3*8                      1s1                                              1s+1(1)1\n\nNELE\t= 17\nNLEV\t= 2\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     1     -1  0.00000000E+00 1   301    3 1*2.2*7.3*8                      2p5                                              2p+3(3)3\n     2     -1  2.15301443E+00 1   301    1 1*2.2*7.3*8                      2p5                                              2p-1(1)1\n",
+      "transitions": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853143\nType\t= 2\nVerbose\t= 1\nAr Z\t=  18.0\nNBlocks\t= 1\n\nNELE\t= 17\nNTRANS\t= 2\nMULTIP\t= -1\nGAUGE\t= 2\nMODE\t= 1\n     0  1      1  3  2.957592E+03  3.787026E-01  7.187111E+13  1.022389E-01\n     0  1      2  1  2.955439E+03  1.901794E-01  3.604019E+13 -7.247809E-02\n",
+      "wall_s": 2.8160558490781114,
+      "load": 10.13427734375
+    },
+    "Mg-3200": {
+      "input_sha256": "5beb022c90e443afd54b350e372dafeb55c09982993550009a122917bafb5cbc",
+      "levels": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853146\nType\t= 1\nVerbose\t= 1\nMg Z\t=  12.0\nNBlocks\t= 2\nE0\t= 1, -5.38219955E+03\n\nNELE\t= 11\nNLEV\t= 1\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     0     -1  1.25447057E+03 0   300    1 1*1.2*8.3*2                      1s1                                              1s+1(1)1\n\nNELE\t= 11\nNLEV\t= 2\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     1     -1  0.00000000E+00 1   300    3 1*2.2*7.3*2                      2p5                                              2p+3(3)3\n     2     -1  2.60754594E-01 1   300    1 1*2.2*7.3*2                      2p5                                              2p-1(1)1\n",
+      "transitions": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853146\nType\t= 2\nVerbose\t= 1\nMg Z\t=  12.0\nNBlocks\t= 1\n\nNELE\t= 11\nNTRANS\t= 2\nMULTIP\t= -1\nGAUGE\t= 2\nMODE\t= 1\n     0  1      1  3  1.254471E+03  3.110682E-01  1.062077E+13  1.422766E-01\n     0  1      2  1  1.254210E+03  1.560419E-01  5.325510E+12 -1.007793E-01\n",
+      "wall_s": 1.4370557549409568,
+      "load": 10.13427734375
+    },
+    "Mg-4800": {
+      "input_sha256": "4422854ab6b2899a6784e89e019713410e6f71052daf801d803de6a02f9c946e",
+      "levels": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853148\nType\t= 1\nVerbose\t= 1\nMg Z\t=  12.0\nNBlocks\t= 2\nE0\t= 1, -5.38219964E+03\n\nNELE\t= 11\nNLEV\t= 1\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     0     -1  1.25447071E+03 0   300    1 1*1.2*8.3*2                      1s1                                              1s+1(1)1\n\nNELE\t= 11\nNLEV\t= 2\n  ILEV  IBASE    ENERGY       P   VNL   2J\n     1     -1  0.00000000E+00 1   300    3 1*2.2*7.3*2                      2p5                                              2p+3(3)3\n     2     -1  2.60757032E-01 1   300    1 1*2.2*7.3*2                      2p5                                              2p-1(1)1\n",
+      "transitions": "FAC 1.1.5\nEndian\t= 0\nTSess\t= 1798853148\nType\t= 2\nVerbose\t= 1\nMg Z\t=  12.0\nNBlocks\t= 1\n\nNELE\t= 11\nNTRANS\t= 2\nMULTIP\t= -1\nGAUGE\t= 2\nMODE\t= 1\n     0  1      1  3  1.254471E+03  3.110690E-01  1.062080E+13  1.422768E-01\n     0  1      2  1  1.254210E+03  1.560423E-01  5.325524E+12 -1.007795E-01\n",
+      "wall_s": 1.9519564229995012,
+      "load": 9.8828125
+    }
+  },
+  "binary_sha256": "d364e867895460efb8924dbb80eccf6addae5d842c08002aff0fc58f3cc21deb",
+  "wall_s": 137.86490581999533,
+  "child_cpu_s": 137.810713,
+  "cpu_ids": [
+    6
+  ],
+  "peak_KiB": 1269400
+}

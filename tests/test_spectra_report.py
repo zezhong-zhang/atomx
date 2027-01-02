@@ -302,3 +302,33 @@ def test_front_page_link_and_high_resolution_copy():
     page = (evidence.HERE / "index.html").read_text()
     assert f'src="{png.name}"' in page
     assert 'href="atomx_spectra_zh.pdf"' in page
+
+
+def test_research_columns_stay_aligned_with_experimental_ids():
+    d = evidence.read("spectra_atlas/evidence.json")["data"]
+    p = d["pairs"]
+    ka, old = p["ka"], d["lines"]["ka"]
+    assert ka["ids"] == old["ids"] and len(ka["ids"]) == 24
+    ref = np.abs(old["reference"]["signed"])
+    predicted = np.abs(ka["paired"])
+    assert (predicted < ref).sum() == ka["wins"] == 16
+    assert (predicted < np.abs(ka["fac"])).sum() == ka["fac_wins"] == 24
+    assert predicted.mean() < ref.mean() and predicted.max() > ref.max()
+    assert ka["spread"][0] < 0 < ka["spread"][1]
+    assert p["xps"]["grid"]["4"]["ids"] == d["lines"]["xps16"]["ids"]
+    assert p["xps"]["scan14"]["ids"] == d["lines"]["xps14"]["ids"]
+    measured = np.array(d["cu"][1])
+    residual = np.array(d["cu_kernel"]) - measured
+    np.testing.assert_allclose(
+        residual @ residual / (measured @ measured),
+        p["cu"]["full"]["feff"],
+        rtol=0,
+        atol=1e-10,
+    )
+    assert p["cu"]["mid5"]["share"] * p["cu"]["mid5"]["gap"] > p["cu"]["full"]["gap"]
+    assert p["si"]["samples"] == 186 and p["si"]["common"]["samples"] == 38
+    a, b = p["ce"]["shared"], p["ce"]["transfer"]
+    assert b["cold"][0] > a["cold"][0]
+    assert b["ratios"][0] < d["cover"]["ce"]["thermal"]["measured"][0]
+    for k in ("film", "paterek"):
+        assert b["bands"][k]["spacing"] > a["bands"][k]["spacing"] > 0
