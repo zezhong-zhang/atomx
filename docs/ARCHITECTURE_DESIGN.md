@@ -333,6 +333,12 @@ the two contractions cost O(K S A (R + N)). The main intermediate has
 shape (K, S, A), independent of N and R. Block the k axis at the caller
 to bound its size; do not square separate cell contributions.
 
+For a fixed Hermitian transition Hamiltonian in an orthonormal basis,
+[`projected_resolvent`](PROJECTED_RESOLVENT.md) preserves the complex
+cross terms of multiple source kets in one Krylov space. The band BSE
+adapter expects normalized, already weighted dipoles. Check the original
+shifted-system residual at every energy; a dimension cap is not a tolerance.
+
 ## Naming
 
 Names state what a module computes physically, so they stay true as methods improve.
