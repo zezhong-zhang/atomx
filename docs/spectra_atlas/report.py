@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import sys
 from itertools import groupby
@@ -124,7 +125,7 @@ def finish(n, *links):
     if x > 572:
         raise ValueError("sources overflow")
     txt(40, 818, "ATOMX     /     SPECTROSCOPY     +     EXPERIMENT", 7.7, GREY, True)
-    txt(555, 818, f"{n:02}    /    25", 8, INK, True, "right")
+    txt(555, 818, f"{n:02}    /    29", 8, INK, True, "right")
     c.showPage()
 
 
@@ -230,7 +231,7 @@ def overview(d):
     box(0, 0, W, 257, DARK)
     box(40, 36, 6, 18, "#57D5BD")
     txt(54, 51, "atomx    /    RESEARCH  REPORT", 12, WHITE, True)
-    txt(555, 51, "2027.01.02     ·     01 — 25", 9, "#96CDC8", True, "right")
+    txt(555, 51, "2027.01.02     ·     01 — 29", 9, "#96CDC8", True, "right")
     txt(40, 115, "谱学计算与实验的距离", 32, WHITE, True)
     txt(41, 147, "从气相线位到晶体吸收、能损与散射谱", 15, "#B6DCD9")
     txt(
@@ -243,7 +244,7 @@ def overview(d):
     txt(
         41,
         219,
-        "第 21–25 页   /   双带关联、长键梯度、低温边带与批量基态计时",
+        "第 26–29 页   /   自能极点、激发态曲率、低温吸收与全流程计时",
         10,
         "#B6DCD9",
     )
@@ -260,7 +261,7 @@ def overview(d):
                 "双模计算与实验，56 个采样位置",
             ),
             (
-                f"{max(ce('pack_clock')['control']['residual']):.2e}",
+                f"{max(ce('overlap')['ao_residual']):.2e}",
                 "PySCF 复核的最大残差",
                 "参考膜 · 两个时间方向与偶极浴",
             ),
@@ -2423,6 +2424,368 @@ def pack_page():
     )
 
 
+POLE = ("动态极点", NOW + "branch_physics/ce_localpole.md")
+FAST = ("矩阵收缩", NOW + "branch_physics/ce_fastpole.md")
+HESS = ("曲率与留出检验", NOW + "branch_physics/ce_khess.md")
+COLD = ("寿命与吸收", NOW + "branch_physics/ce_cold.md")
+OVERLAP = ("调度复核", NOW + "branch_physics/ce_overlap.md")
+
+
+def poles_page():
+    z = ce("localpole")["samples"]
+    ctrl = ce("df_clock")["controls"]
+    begin(
+        26,
+        "CeO₁₆   /   双带位置",
+        "带间距接近，绝对线位仍可偏离很远",
+        "在同一 36 维标量空间，分别求晶体端与幽灵端的自能极点。先固定阶数和态序，再对照两份实验。",
+    )
+    sub(164, "第一带与第二带", "波数及间距偏差   /   cm⁻¹")
+    rows = []
+    for name, key in [("参考膜", "film"), ("EFG", "paterek")]:
+        sample = z[key]
+        a, b = sample["observed_cm1"]
+        for label, pair in [
+            ("文献值", (a, b)),
+            ("静态主线", ctrl[key]["bands_cm1"]),
+            ("五阶极点", sample["orders"]["5"]["bands_cm1"]),
+        ]:
+            x, y = pair[:2]
+            rows.append(
+                [
+                    name,
+                    label,
+                    f"{x:,.1f}",
+                    f"{y:,.1f}",
+                    "—" if label == "文献值" else f"{y - x - (b - a):+,.1f}",
+                ]
+            )
+    table(
+        180,
+        [80, 110, 105, 105, 115],
+        ["样品", "比较", "第一带", "第二带", "间距偏差"],
+        rows,
+        h=22,
+        left=(0, 1),
+        em=(2,),
+    )
+    film, efg = (z[k]["orders"]["5"] for k in ("film", "paterek"))
+    obs = z["paterek"]["observed_cm1"][0] - z["film"]["observed_cm1"][0]
+    lines(
+        357,
+        f"EFG 第一带比膜高 {obs:.1f} cm⁻¹，五阶结果仅高 {efg['bands_cm1'][0] - film['bands_cm1'][0]:.2f} cm⁻¹。静态主线的膜双带在 1% 内，",
+        f"EFG 第一带仍偏低 {abs(ctrl['paterek']['experiment']['relative'][0]):.3%}。五阶计算中，两个样品的第一带均偏高超过 15,000 cm⁻¹。",
+    )
+    sub(414, "为何两条线一起蓝移", "EFG 相对静态能级的位移   /   cm⁻¹")
+    rows = [
+        [label, *[f"{v:+,.0f}" for v in a]]
+        for label, a in [
+            ("晶体端投影", efg["diagonal_cm1"]["host"]),
+            ("幽灵端投影", efg["diagonal_cm1"]["ghost"]),
+            ("两端相减并混合", efg["shift_cm1"]),
+        ]
+    ]
+    table(
+        429,
+        [155, 120, 120, 120],
+        ["处理", "最低 4f", "第一 5d", "第二 5d"],
+        rows,
+        h=22,
+        em=(1,),
+    )
+    bound = max(v["band_bound_cm1"] for v in (film, efg))
+    lines(
+        542,
+        f"最低 4f 比第一 5d 多稳定了 {efg['error_cm1'][0] - ctrl['paterek']['experiment']['error_cm1'][0]:,.0f} cm⁻¹。固定模型内，按残差估计的五阶双带投影误差",
+        f"上限为 {math.ceil(bound * 100) / 100:.2f} cm⁻¹，只覆盖精确算术下的极点压缩，无法解释蓝移。",
+    )
+    sub(600, "加速范围", "四个端点   /   秒")
+    f = ce("fastpole")
+    if not (f["passed"] and f["controlled"]):
+        raise ValueError("uncontrolled pole timing")
+    a, b, c2, d = [x["wall_s"] for x in f["trials"]]
+    hash_s = sum(
+        entry["hash_s"]
+        for x in f["trials"][0]["endpoints"].values()
+        for entry in x.values()
+    )
+    lines(
+        626,
+        f"单核两次 {a:.2f}、{d:.2f}，GPU 两次 {b:.2f}、{c2:.2f}。含因子读取、矩阵收缩和各阶投影，不含 SCF。",
+        f"热态阶段提速 {d / c2:.2f} 倍。首轮单核仅文件校验就用了 {hash_s:.0f} 秒，冷态差异不能全部归因于 GPU。",
+    )
+    takeaway(
+        689,
+        "保留双端对照，不能单独拿出间距的改变量",
+        "后续应在相同的 4f 和 5d 空间检验屏蔽与重复计数。现有结果无法支持用极点模型替换静态主线。",
+    )
+    finish(26, POLE, FAST, FILM, EFG)
+
+
+def cold_page():
+    z = ce("cold")
+    obs = z["observed"]
+    m = z["comparison"]
+    begin(
+        28,
+        "CeO₁₆   /   陶瓷变温实验",
+        "自然线宽能解释低温第二带吗",
+        "固定 340 和 460 nm，比较含宿主的总吸收。14 组电子跃迁采用同一双模模型，未拟合寿命或线宽。",
+    )
+    sub(164, "跨波长比和变温比", "冷端 123 K   /   热端 473 K")
+
+    def ratios(tag, model):
+        return [
+            tag,
+            *[
+                f"{v:.5f}"
+                for v in [
+                    model["ratio_340_460"][0],
+                    model["ratio_340_460"][-1],
+                    *[c["hot_over_cold"] for c in model["scores"]["total"]["channels"]],
+                ]
+            ],
+        ]
+
+    table(
+        180,
+        [101, 106, 106, 101, 101],
+        ["来源", "冷 340/460", "热 340/460", "340 热/冷", "460 热/冷"],
+        [
+            [
+                "实验",
+                *[f"{v:.5f}" for v in obs["endpoint_340_460"] + obs["hot_over_cold"]],
+            ],
+            ratios("高斯谱矩", m["gaussian"]),
+            ratios("自然线宽", m["radiative"]),
+        ],
+        h=24,
+        em=(1, 3),
+    )
+    sub(311, "340 nm，改变哪一项布居会影响离子吸收", "各曲线除以自身冷端值")
+    arr = z["fine"]["absorption_cm_1"]
+
+    def relative(key):
+        v = [x[0] for x in arr[key]["ce"]]
+        return [x / v[0] for x in v]
+
+    graph(
+        358,
+        121,
+        [
+            obs["temperature_K"],
+            relative("radiative"),
+            relative("fixed_e"),
+            relative("fixed_ph"),
+        ],
+        obs["temperature_K"],
+        [0, 1, 2, 3, 4],
+        ["全布居", "冻结电子", "冻结振动"],
+        "温度   /   K",
+        "仅 Ce 耗散",
+    )
+    f = z["fine"]
+    e = f["cold_largest"][0]
+    limit = f["upper_max_hwhm_cm1"]
+    need = z["necessary_max_hwhm_cm1"]["hot_cold_340"]
+    lines(
+        537,
+        f"冷端主线距 340 nm 探测点 {e['detuning_cm1']:.2f} cm⁻¹，半宽仅 {e['hwhm_cm1']:.2e} cm⁻¹。热布居使 Ce 在此处的耗散",
+        f"增至 {relative('radiative')[-1]:.3f} 倍，但冷端仅为 {arr['radiative']['ce'][0][0]:.2e} cm⁻¹。宿主主导总吸收，不能由离子的相对增幅推出实验增幅。",
+    )
+    sub(594, "固定谱线和宿主后，展宽需要多大", "洛伦兹半宽   /   cm⁻¹")
+    lines(
+        619,
+        f"即使允许每条线分别展宽，匹配 340 nm 的热冷比仍需要至少一条半宽达到 {need:.5f}。",
+        f"计入截断发射强度的真空电偶极半宽上界为 {limit:.3e}，相差超过 {int(need / limit / 100) * 100:,} 倍。",
+    )
+    takeaway(
+        689,
+        "自然展宽不足以解释温变信号",
+        "下界仅适用于当前两模谱与宿主代理。新增近共振模式、无序和真实温变背景仍需独立验证。",
+    )
+    finish(
+        28, COLD, SIDE, ("本越伸二 · 图 1", ce("temperature")["url"] + "#page=1"), CE
+    )
+
+
+def overlap_page():
+    z = ce("overlap")
+    arms = z["arms"]
+    begin(
+        29,
+        "CeO₁₆   /   全流程计时",
+        "提前启动位移能否缩短总耗时",
+        "固定 12 核和一张 GPU。四次都从气相和五组晶体基态开始，使用同一单模模型，计时到实验评分。",
+    )
+    sub(164, "同一条数值路径，仅改变任务起点", "各阶段自开算起累计   /   秒")
+    rows = []
+    for name, row in zip(
+        ["A₁ 原调度", "B₁ 提前", "B₂ 提前", "A₂ 原调度"], arms, strict=True
+    ):
+        peak = max(row["load"])
+        rows.append(
+            [
+                name,
+                *[
+                    f"{v:.2f}"
+                    for v in [
+                        row["gas_s"],
+                        row["ground_s"],
+                        row["optics_s"],
+                        max(row["through_probes_s"]),
+                        row["wall_s"],
+                    ]
+                ],
+                (f"{peak:.2f}", RUST if peak >= 16 else INK),
+            ]
+        )
+    table(
+        179,
+        [86, 66, 72, 69, 75, 75, 72],
+        ["任务", "气相", "中心态", "光学", "末位移", "全程", "负载峰值"],
+        rows,
+        h=24,
+        em=(5,),
+    )
+    lines(
+        323,
+        "A 在气相结束后启动内侧两点，中心态发布后再启动外侧两点。B 让内侧两点与气相共用处理器，",
+        "外侧两点在气相完成时启动。全部附着态投影均等待同一次气相解，未从其他轮次借用结果。",
+    )
+    sub(382, "各次完整耗时和累计完成点", "气相  /  中心  /  光学  /  全程")
+    colors = [INK, "#42748C", TEAL, "#B6DCD9"]
+    scale = 432 / max(r["wall_s"] for r in arms)
+    for i, r in enumerate(arms):
+        y = 401 + 21 * i
+        txt(40, y + 10, ["A₁", "B₁", "B₂", "A₂"][i], 9, INK, True)
+        for k, color in reversed(
+            list(zip(("gas_s", "ground_s", "optics_s", "wall_s"), colors, strict=True))
+        ):
+            box(69, y, r[k] * scale, 12, color)
+        txt(555, y + 10, f"{r['wall_s']:.1f} s", 9, INK, True, "right")
+    lines(
+        509,
+        f"每次检查 19 个负载样本。实测范围 {z['load_range'][0]:.2f} 至 {z['load_range'][1]:.2f}，超过预设上限 16。保留原始用时，无法据此确认提速。",
+    )
+    sub(550, "原始光谱和独立方程检验", "3 个偏振 × 15 个频率")
+    oracle = z["oracle"]
+    lines(
+        578,
+        "五个几何的四组能量与带符号矩阵一致。56 个透射采样点和 8 个温度的双波长总吸收也一致。",
+        f"另以 PySCF 重算中心基态，复用相同气相解，在完整 AO 空间重建响应方程。最大残差 {max(z['ao_residual']):.2e}，",
+        f"单独用时 {oracle['wall_s']:.2f} 秒。该检查复用待检响应解，验证算符与方程，不能替代实验。",
+    )
+    takeaway(
+        689,
+        "数值一致性通过，含基态十倍加速未通过",
+        "本页的 B 仍用逐点 CPU 自洽。第 25 页的 GPU 批量自洽和第 26 页的局域自能收缩是另外两组试验。",
+    )
+    finish(
+        29,
+        OVERLAP,
+        ("四次计时核验", NOW + "branch_physics/ce_overlap.json"),
+        ("PySCF 方程", NOW + "branch_physics/ce_df_control.py"),
+        ("全谱重建", NOW + "spectra_atlas/README.md"),
+    )
+
+
+def hessian_page():
+    d = ce("khess")
+    control = d["extrapolated"][-1]
+    m = d["matched"]
+    trial = m["extrapolated"][-1]
+    begin(
+        27,
+        "CeO₁₆   /   激发态响应",
+        "让两种伸缩使用相同的步长",
+        "新增四个同向位移，合计 33 个自洽几何。独立检查两个键长方向，保持参考膜原有光学曲面。",
+    )
+    sub(164, "能隙二阶导数的最大绝对误差", "门限 1.0e−6   /   Ha 每 bohr²")
+    rows = []
+    for label, r in [
+        ("粗 q，细 s", d["grid"][-1]),
+        ("粗 q，细 s 外推", control),
+        ("等步长", m["grid"][-1]),
+        ("等步长外推", trial),
+    ]:
+        values = [
+            r[k][v]
+            for k in ["retained_9", "full_12"]
+            for v in ["tensor_max", "diagonal_max"]
+        ]
+        rows.append(
+            [
+                label,
+                *[
+                    (f"{v:.2e}", RUST if v >= d["tolerance_Ha_bohr2"] else TEAL)
+                    for v in values
+                ],
+            ]
+        )
+    table(
+        180,
+        [119, 99, 99, 99, 99],
+        ["输入网格", "九对张量", "九对留出", "十二对张量", "十二对留出"],
+        rows,
+        h=24,
+    )
+    lines(
+        325,
+        "q 为同向伸缩，s 为反向伸缩。粗 q 固定 0.005 bohr，细化方向用 0.0025、0.00125 bohr 外推。",
+        "依次留出仅短键、仅长键的几何，用两轴及另一斜向预测被留出的曲率，再与直接对角化比较。",
+        "九对包含全部七对 4f 和最低两对 5d。十二对还覆盖较高的三对 5d。",
+    )
+    sub(404, "四向等步长，末两档外推的双带曲率", "总量（其中态响应）  /  cm⁻¹ 每 bohr²")
+    table_rows = []
+    for label, i in [("第一带", 7), ("第二带", 8), ("带间距", None)]:
+        vals = []
+        for a, b in [(0, 0), (0, 1), (1, 1)]:
+            total, mix = (
+                v[i] if i is not None else v[8] - v[7]
+                for v in [
+                    trial[k][a][b] for k in ("gap_cm1_bohr2", "gap_mixing_cm1_bohr2")
+                ]
+            )
+            vals.append(f"{total:+,.0f} ({mix:+,.0f})")
+        table_rows.append([label, *vals])
+    table(
+        417,
+        [83, 144, 144, 144],
+        ["能差", "同向 q²", "混合 qs", "反向 s²"],
+        table_rows,
+        h=25,
+        em=(2,),
+    )
+    mix = trial["gap_mixing_cm1_bohr2"][1][1][8]
+    net = trial["gap_cm1_bohr2"][1][1][8]
+    wall = [r["wall_excluding_gw_s"] for r in d["q_points"]]
+    lines(
+        546,
+        f"第二带的反向曲率中，固定本征矢时为 {net - mix:+,.0f}，态响应为 {mix:+,.0f}，两项抵消约 {abs(mix / (net - mix)):.0%}。",
+        "在投影矩阵的方向闭合差中，4f 与 5d 分块在低两带反号，第十一对同号。该分解依赖所用表示。",
+    )
+    sub(602, "解析部分与数值部分", "附着态响应   /   24 维自旋空间")
+    lines(
+        628,
+        f"解析求解简并子空间的响应，输入矩阵的核坐标导数仍由位移得到。四个新点各用 {min(wall):.1f} 至 {max(wall):.1f} 秒，",
+        "复用了气相解。曲率描述能差对几何的响应，不能由此推断绝对激发态力常数。",
+    )
+    slope = max(abs(v) for direction in trial["slope_error_Ha_bohr"] for v in direction)
+    takeaway(
+        689,
+        "十二对的一阶导数通过，曲率的斜向检验仍超限",
+        f"等步长外推后，一阶导最大误差 {slope:.2e} Ha/bohr。曲率留出误差 {trial['full_12']['diagonal_max']:.2e} Ha/bohr²，最低九对通过。",
+    )
+    finish(
+        27,
+        HESS,
+        ("33 点重放", NOW + "branch_physics/ce_khess.json"),
+        ("一阶响应", NOW + "branch_physics/ce_exgrad.py"),
+        PACK,
+    )
+
+
 def main(path):
     global c
     d = load()
@@ -2455,6 +2818,10 @@ def main(path):
     response_gradients()
     correlation_page()
     pack_page()
+    poles_page()
+    hessian_page()
+    cold_page()
+    overlap_page()
     c.save()
 
 

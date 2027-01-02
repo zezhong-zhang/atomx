@@ -2,6 +2,8 @@
 
 **Ce IV 三条绝对线位达到 1% 目标。Ce:YAG 双带和 N₂ 逐扫描谱形仍有偏差。**
 
+[全谱 PDF 第 26–29 页与从头复算](ce_overlap.md)保留四次全程时间和 45 组独立方程检验。另见[双端自能极点](ce_localpole.md)、[分块矩阵收缩](ce_fastpole.md)、[两轴附着态曲率](ce_khess.md)和[低温自然线宽](ce_cold.md)。
+
 [五几何 GPU 自洽、解析本征态响应与实验验收](ce_pack.md)见全谱 PDF 第 23–25 页。[完整收缩壳](ce_grad_probe.md)解决闭壳长键残差。[多径向二阶关联](ce_dcorr.md)损害绝对线位，[显式双模边带](ce_sideband.md)未提供足够的低温窗内权重。
 
 [CeO₁₆ 密度拟合、GPU 光学与解析梯度](ce_df.md)给出共享中心、三偏振多频求解、PySCF 独立核验和含基态计时。参考膜与 EFG 的垂直第一带只相差约 7 cm⁻¹。另有[闭壳梯度与边界项](ce_df_gradient.md)，未用梯度调整谱峰。见全谱 PDF 第 21–22 页。

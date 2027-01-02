@@ -49,6 +49,11 @@ def test_joint_report_uses_both_timing_scopes_and_native_observations():
         "df_long",
         "df_clock",
         "pack_clock",
+        "localpole",
+        "fastpole",
+        "khess",
+        "cold",
+        "overlap",
         "grad_probe",
         "exgrad",
         "exgrad_refine",
@@ -149,3 +154,48 @@ def test_five_geometry_report_reuses_the_published_observations():
             atol=1e-6,
             rtol=0,
         )
+
+
+def test_curvatures_poles_and_timing_have_separate_scopes():
+    def ce(tag):
+        return evidence.read(f"branch_physics/ce_{tag}.json")
+
+    poles, fast = ce("localpole"), ce("fastpole")
+    old, new = ce("df_clock"), ce("overlap")
+    cold, hess = ce("cold"), ce("khess")
+    assert (
+        new["database_sha256"]
+        == old["database_sha256"]
+        == poles["database_sha256"]
+        == cold["database_sha256"]
+    )
+    assert cold["observed"] == ce("force_chain")["observed"]
+    assert (
+        new["position"]["observed_cm1"]
+        == old["controls"]["film"]["experiment"]["observed_cm1"]
+    )
+    assert len(hess["coords_sha256"]) == 33
+    assert len(hess["q_points"]) == 4
+    assert hess["matched"]["extrapolated"][-1]["step_q_bohr"] == 0.00125
+    assert all(
+        t["ref_sha256"] == evidence.inputs()["docs/branch_physics/ce_localpole.json"]
+        for t in fast["trials"]
+    )
+    for key, trial in poles["samples"].items():
+        observed = old["controls"][key]["experiment"]["observed_cm1"]
+        assert trial["observed_cm1"] == observed
+        for r, root in trial["orders"].items():
+            pair = np.array(root["bands_cm1"][:2])
+            np.testing.assert_allclose(
+                pair - observed, root["error_cm1"], atol=1e-7, rtol=0
+            )
+            np.testing.assert_allclose(
+                fast["samples"][key]["orders"][r]["bands_cm1"][:2],
+                pair,
+                atol=fast["limits"]["bands_cm1"],
+                rtol=0,
+            )
+    assert all(
+        r["film_observed"] == old["arms"][0]["film_observed"] for r in new["arms"]
+    )
+    assert all(len(a["load"]) == 19 for a in new["arms"])
