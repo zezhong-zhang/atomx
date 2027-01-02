@@ -27,6 +27,12 @@ gauge), which pins every optical-normalization convention.
 from __future__ import annotations
 
 import numpy as np
+from numpy.typing import ArrayLike, NDArray
+
+from atomx.numerics.projected_resolvent import (
+    ProjectedResolvent,
+    projected_resolvent,
+)
 
 FOUR_PI = 4.0 * np.pi
 
@@ -149,3 +155,87 @@ def exciton_epsilon2(evals, evecs, de_t, r_t, omega_ha, eta_ha, pre):
     x = omega_ha[None, :] - evals[:, None]
     lorentz = (1.0 / np.pi) * (eta_ha / (x**2 + eta_ha**2))
     return pre * (np.abs(r_s) ** 2)[None, :] @ lorentz
+
+
+def exciton_epsilon2_resolvent(
+    hamiltonian: object,
+    transition_dipoles: ArrayLike,
+    omega_ha: ArrayLike,
+    eta_ha: float,
+    pre: float,
+    *,
+    max_dimension: int,
+    max_memory_bytes: int | None = None,
+) -> tuple[NDArray[np.complex128], ProjectedResolvent]:
+    r"""Evaluate the full polarization response without diagonalizing H.
+
+    ``transition_dipoles`` has shape ``(n_transition, n_polarization)`` and
+    already includes the transition-space normalization and k weights. The
+    result is the Hermitian absorptive tensor
+
+        ``epsilon2 = pre/(2 pi i) * (M† - M)``
+
+    where ``M[a,b] = d_a† (omega+i eta-H)^-1 d_b``. This anti-Hermitian-part
+    convention preserves complex off-diagonal polarization coherence.
+
+    Every polarization is included in one shared Krylov space; complex
+    off-diagonal coherence is retained in the returned projected response.
+    The physical BSE Hamiltonian, dipoles, units and normalization remain the
+    caller's responsibility. A truncated projection returns a residual-based
+    error bound in the accompanying ``ProjectedResolvent``.
+    """
+    dipoles = np.asarray(transition_dipoles)
+    omega = np.asarray(omega_ha)
+    if (
+        dipoles.ndim == 1
+        and dipoles.size > 0
+        and dipoles.dtype.kind in "fiuc"
+        and np.isfinite(dipoles).all()
+    ):
+        dipoles = dipoles[:, None]
+    if (
+        dipoles.ndim != 2
+        or dipoles.shape[1] < 1
+        or dipoles.dtype.kind not in "fiuc"
+        or not np.isfinite(dipoles).all()
+    ):
+        raise ValueError("transition_dipoles must be a finite transition-by-polarization matrix")
+    if (
+        omega.ndim != 1
+        or omega.size < 1
+        or omega.dtype.kind not in "fiu"
+        or not np.isfinite(omega).all()
+    ):
+        raise ValueError("omega_ha must be a finite real vector")
+    if (
+        isinstance(eta_ha, bool)
+        or not isinstance(eta_ha, (int, float, np.integer, np.floating))
+        or not np.isfinite(eta_ha)
+        or eta_ha <= 0
+    ):
+        raise ValueError("eta_ha must be finite and positive")
+    if (
+        isinstance(pre, bool)
+        or not isinstance(pre, (int, float, np.integer, np.floating))
+        or not np.isfinite(pre)
+        or pre <= 0
+    ):
+        raise ValueError("pre must be finite and positive")
+
+    projected = projected_resolvent(
+        hamiltonian,
+        dipoles,
+        omega.astype(np.complex128) + 1j * float(eta_ha),
+        max_dimension=max_dimension,
+        max_memory_bytes=max_memory_bytes,
+    )
+    epsilon2 = (
+        float(pre)
+        / (2j * np.pi)
+        * (
+            projected.response.conj().swapaxes(-1, -2)
+            - projected.response
+        )
+    )
+    epsilon2.setflags(write=False)
+    return epsilon2, projected
