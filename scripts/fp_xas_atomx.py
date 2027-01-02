@@ -239,19 +239,20 @@ def fpb_kappas(model: str, name: str):
     return kdd, kpd
 
 
-def two_shell_inputs(name: str) -> dict:
-    """Block-Lanczos two-shell O-2p bath (wannier_l23.two_shell_bath), cached."""
+def two_shell_inputs(name: str, *, update=True) -> dict:
+    """Block-Lanczos two-shell O-2p bath. Read-only callers never create an archive."""
     cache = OUT / "wannier" / f"{name}_2shell.npz"
     if cache.exists():
-        z = np.load(cache)
-        return {k: z[k] for k in z.files}
+        with np.load(cache, allow_pickle=False) as z:
+            return {k: z[k] for k in z.files}
     from atomx.embedding.wannier_l23 import two_shell_bath
     s = SYSTEMS[name]
     wm = projected_wannier(s["run"], tm=s["tm"], with_oxygen=True)
     tm0 = [a for a, _, t, _ in wm.labels if t == "d"][0]
     b = two_shell_bath(wm, tm0)
     res = dict(h_L1=b.h_L1, V_dL1=b.V_dL1, h_L2=b.h_L2, V_L1L2=b.V_L1L2, n_bath=b.n_bath_orbitals)
-    np.savez(cache, **res)
+    if update:
+        np.savez(cache, **res)
     return res
 
 
@@ -292,8 +293,8 @@ def dmft_chain_inputs(w: dict, n_shell: int, spin: bool, window=CHAIN_WINDOW, so
     hopping b_n; n_shell sites reproduce the first 2 n_shell moments of Gamma in the window.
     Bath energies are shifted rigidly so that the mean chain-site-1 level equals the Wannier
     ligand mean (Delta* is referenced to it, as for FP-B-JU-ci).  source 0 = DMFT, 1 = PBE."""
-    z = np.load(OUT / hyb_file)
-    om, g = z["om"], z["gam"][source]
+    with np.load(OUT / hyb_file, allow_pickle=False) as z:
+        om, g = z["om"], z["gam"][source]
     m = (om >= window[0]) & (om < window[1])
     om, g = om[m], np.clip(g[:, :, m], 0.0, None) * (om[1] - om[0])
     if not spin:
@@ -332,8 +333,9 @@ def dmft_consistent_d_level(window=CHAIN_WINDOW, avg=(-4.0, 4.0), orbital_averag
     """d level of the DMFT impurity (rel. mu): eps = H_loc - E_dc(FLL, U=8, J=1) plus the static
     remainder c = Re[Delta_full - Delta_window] (O 2s, Ni 4s/4p), spin averaged and averaged
     over ``avg`` where it is flat to +-0.2 eV."""
-    z = np.load(OUT / "nio_dmft_hybridization.npz")
-    om, g, R = z["om"], z["gam"][0], z["redel"]
+    with np.load(OUT / "nio_dmft_hybridization.npz", allow_pickle=False) as z:
+        om, g, R = z["om"], z["gam"][0], z["redel"]
+        eps_minus_mu = z["eps"] - z["mu"]
     dw, eta = om[1] - om[0], 0.05
     m = (om >= window[0]) & (om < window[1])
     sel = np.where((om >= avg[0]) & (om <= avg[1]))[0][::10]
@@ -347,12 +349,17 @@ def dmft_consistent_d_level(window=CHAIN_WINDOW, avg=(-4.0, 4.0), orbital_averag
         c[o] = np.mean(vals)
     if orbital_average:          # keep the H_loc crystal field; only the mean remainder shifts the level
         c[:] = c.mean()
-    return np.diag(z["eps"] - z["mu"] + c).astype(complex)
+    return np.diag(eps_minus_mu + c).astype(complex)
 
 
-def mlft_spectrum(name: str, model: str):
+def _resolve_mlft(name: str, model: str):
+    """Resolve physical blocks and the two screening coefficients in one read."""
+    if model not in FPB_DC or name not in U_LIT:
+        raise ValueError(f"unsupported charge-transfer model {model} for {name}")
+    if model.startswith(("FP-B-J-ci", "FP-B-JU-ci")) and name != "NiO":
+        raise ValueError("the J2-derived charge-transfer inputs are specific to NiO")
     s, u = SYSTEMS[name], U_LIT[name]
-    w = wannier_inputs(name)
+    w = wannier_inputs(name, require_density=model.endswith("aDC"), update=False)
     ini, fin = ion_integrals(s["ion"])
     dc = FPB_DC[model]
     h_d = w["pd_h_d"] - (aspherical_dc(name, w["pd_rho"], 1.0) if model.endswith("aDC") else 0.0)
@@ -370,7 +377,7 @@ def mlft_spectrum(name: str, model: str):
         delta = json.loads((OUT / "nio_delta_from_J.json").read_text())["Delta_star_eV"]
     h_L, V_dL, extra = w["pd_h_L"], w["pd_V_dL"], {}
     if model.endswith("-2s"):
-        b = two_shell_inputs(name)
+        b = two_shell_inputs(name, update=False)
         h_L, V_dL, extra = b["h_L1"], b["V_dL1"], dict(h_L2=b["h_L2"], V_LL2=b["V_L1L2"])
     if model.endswith(("-dmft", "-pbeb", "-dmfts")):
         h_L, V_dL, extra, d_eps_L = dmft_bath_inputs(w, "pbe" if model.endswith("-pbeb") else "dmft",
@@ -397,9 +404,26 @@ def mlft_spectrum(name: str, model: str):
                       n_d_target=float(w["pd_n_d"]), double_counting=dc,
                       delta_target=delta if dc == "delta" else None)
     nsh = 1 + len(extra.get("bath_chain", [])) + ("h_L2" in extra) if extra else True
-    res, cut = _spectrum(s["n_d"], m.initial, m.final, fin.zeta_p, with_ligands=nsh)
-    res.extra = dict(double_counting=dc, Delta_eV=m.charge_transfer_energy, n_d_cluster=m.n_d_cluster,
-                     n_d_pbe=float(w["pd_n_d"]), weights=m.weights, **u)
+    diagnostics = dict(double_counting=dc, Delta_eV=m.charge_transfer_energy, n_d_cluster=m.n_d_cluster,
+                       n_d_pbe=float(w["pd_n_d"]), weights=m.weights, **u)
+    return (s["n_d"], m, fin.zeta_p, nsh, diagnostics), (kdd, kpd)
+
+
+def mlft_blocks(name: str, model: str):
+    """Return (n_d, MLFTSetup, core SOC in eV, occupied bath shells, diagnostics).
+
+    These are the resolved FP-B inputs before the three XAS scans. Both
+    occupancy sectors retain the original closed-core and double-counting
+    conventions. Pass the shell count as with_ligands, with up to two holes.
+    """
+    blocks, _ = _resolve_mlft(name, model)
+    return blocks
+
+
+def mlft_spectrum(name: str, model: str):
+    n_d, m, zeta, nsh, extra = mlft_blocks(name, model)
+    res, cut = _spectrum(n_d, m.initial, m.final, zeta, with_ligands=nsh)
+    res.extra = extra
     return res, cut
 
 
@@ -480,26 +504,51 @@ def _lfm_prediction(model, name):
         raise ValueError(f"unsupported ligand-field model {model}")
     if model.endswith("+Jex") and name != "NiO":
         raise ValueError("the J2 exchange field is specific to NiO")
+    sources = _lfm_sources()
     kappa = model_kappa(model, name)
     blocks = _lfm_blocks(name, kappa, model.endswith("aDC"), model.endswith("+Jex"))
+    return _cached_spectrum(model, name, blocks, kappa=kappa, sources=sources)
+
+
+def _mlft_prediction(model, name):
+    sources = _lfm_sources()
+    (n_d, m, zeta, nsh, extra), (kdd, kpd) = _resolve_mlft(name, model)
+    # n_d_cluster and configuration weights are outputs of the setup solve.
+    # Sparse last-bit variations in them must not identify a distinct Hamiltonian.
+    params = {k: v for k, v in extra.items() if k not in ("n_d_cluster", "weights")}
+    params.update(kappa_dd=kdd, kappa_pd=kpd, delta_eps_d=m.delta_eps_d,
+                  bath_shells=int(nsh), max_ligand_holes=2)
+    blocks = (n_d, m.initial, m.final, zeta)
+    # Legacy kappa is kept for score consumers. FP-B uses kappa_dd and kappa_pd.
+    omega, mu, meta = _cached_spectrum(model, name, blocks, kappa=model_kappa(model, name),
+                                       sources=sources, with_ligands=nsh, mlft=params)
+    # Return the current setup diagnostics even when the absorption came from disk.
+    return omega, mu, dict(meta, **extra, kappa_dd=kdd, kappa_pd=kpd)
+
+
+def _cached_spectrum(model, name, blocks, *, kappa, sources, with_ligands=False, mlft=None):
     n_d, initial, final, zeta = blocks
     # The script hash binds all three grids, onset and split rules. These
     # spectra are unscored. The current measurement is evaluated on every hit.
     identity = dict(version=1, model=model, oxide=name, ion=SYSTEMS[name]["ion"], n_d=n_d,
                     initial=asdict(initial), final=asdict(final), zeta_p=zeta, kappa=kappa,
                     gamma_eV=[GAMMA_L3, GAMMA_L2], temperature_K=TEMPERATURE_K, kB_eV_K=ai.KB_EV,
-                    boltzmann_cut=BOLTZMANN_CUT, n_lanczos=LANCZOS_STEPS, sources=_lfm_sources())
+                    boltzmann_cut=BOLTZMANN_CUT, n_lanczos=LANCZOS_STEPS, sources=sources)
+    if mlft is not None:
+        identity["mlft"] = mlft
     key = _digest(identity)
-    path = OUT / "fp_a_cache" / f"{key}.npz"
+    path = OUT / ("fp_b_cache" if mlft is not None else "fp_a_cache") / f"{key}.npz"
     cached = _lfm_replay(path, key)
     if cached is not None:
+        if _lfm_sources() != sources:
+            raise RuntimeError("L-edge sources changed during setup, restart before replay")
         return cached
-    res, cut = _spectrum(*blocks, with_ligands=False)
+    res, cut = _spectrum(*blocks, with_ligands=with_ligands)
     omega, mu = res.omega_eV, res.spectrum
     meta = dict(kappa=kappa, dims=list(res.dims), l3_l2_cut_rel_eV=cut,
                 n_ground_states=len(res.ground_weights), sum_rule=float(res.sum_rule),
                 spectrum_key=key)
-    if _lfm_sources() != identity["sources"]:
+    if _lfm_sources() != sources:
         raise RuntimeError("L-edge sources changed during calculation, restart before caching")
     path.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
@@ -514,24 +563,9 @@ def _lfm_prediction(model, name):
 
 
 def run_model(model: str, name: str):
-    if model.startswith("FP-A"):
-        om, mu, meta = _lfm_prediction(model, name)
-        sc = score(name, om, mu)
-        sc.update(model=model, **meta)
-        return sc
-    kappa = model_kappa(model, name)
-    cache = OUT / f"atomx_{model}_{name}.npz"
-    meta = {}
-    if cache.exists():
-        z = np.load(cache, allow_pickle=True)
-        om, mu = z["omega"], z["mu"]
-        meta = json.loads(str(z["meta"])) if "meta" in z.files else {}
-    else:
-        res, cut = mlft_spectrum(name, model)
-        om, mu = res.omega_eV, res.spectrum
-        meta = dict(kappa=kappa, dims=list(res.dims), l3_l2_cut_rel_eV=cut, n_ground_states=len(res.ground_weights),
-                    sum_rule=float(res.sum_rule), **getattr(res, "extra", {}))
-        np.savez(cache, omega=om, mu=mu, meta=json.dumps(meta, default=float))
+    """Read only validated, unscored spectra and always score the current experiment."""
+    prediction = _lfm_prediction if model.startswith("FP-A") else _mlft_prediction
+    om, mu, meta = prediction(model, name)
     sc = score(name, om, mu)
     sc.update(model=model, **meta)
     return sc
