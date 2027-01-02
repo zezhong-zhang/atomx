@@ -75,8 +75,9 @@ def test_explicit_exchange(monkeypatch):
 
     def paired(csfs, orbitals, workspace, Z, ns, **kwargs):
         new = original(csfs, orbitals, workspace, Z, ns, **kwargs)
+        include = kwargs.pop("include_breit", True)
         ref = ci_solve(
-            csfs, orbitals, None, workspace, Z, ns, include_breit=True, **kwargs
+            csfs, orbitals, None, workspace, Z, ns, include_breit=include, **kwargs
         )
         np.testing.assert_allclose(
             new.state_energies, ref.state_energies, rtol=0, atol=1e-13
@@ -84,7 +85,7 @@ def test_explicit_exchange(monkeypatch):
         np.testing.assert_allclose(
             new.mixing_coefficients, ref.mixing_coefficients, rtol=0, atol=1e-13
         )
-        checked.append(True)
+        checked.append(include)
         return new
 
     monkeypatch.setattr(frozen, "solve_static", paired)
@@ -119,7 +120,7 @@ def test_explicit_exchange(monkeypatch):
         return a
 
     a, b = case("standard"), case("orbital")
-    assert checked
+    assert set(checked) == {False, True}
     np.testing.assert_allclose(
         a._result.state_energies, b._result.state_energies, atol=1e-9, rtol=0
     )

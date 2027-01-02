@@ -178,12 +178,12 @@ def headline(p, z, lines, pairs, coupled, updates):
         "#C4DADC",
     )
     p.text(
-        W - PAD, 42, "01   /   47     ·     2027.01.02", 13, "#96DDD1", True, "right"
+        W - PAD, 42, "01   /   53     ·     2027.01.02", 13, "#96DDD1", True, "right"
     )
     p.text(
         W - PAD,
         72,
-        "Kα 保留逐孔磁响应。非对角双孔耦合只部分改善 Hg 劈裂。详见第 43–47 页。",
+        "Fe XVII 的零占据虚轨道改善强度比，绝对线位退化。第 48–53 页。",
         13,
         WHITE,
         align="right",
@@ -279,7 +279,7 @@ def spectra(p, d):
     h = z["cu"]["high"]
     q.caption(
         f"7–9 Å⁻¹ 的 R 为 {h['atomx']['R293']:.4f}，FEFF10 同核 {h['kernel']['R293']:.4f}",
-        f"5–7 Å⁻¹ 振幅不足，贡献全窗净差 +{d['pairs']['cu']['mid5']['share'] * d['pairs']['cu']['mid5']['gap']:.4f}。高 k 区 17/17 胜。",
+        f"转折点相消使 3–7 的 R 降至 {d['static']['cu']['scores']['middle']['293']['turn']:.4f}，7–9 升至 {d['static']['cu']['scores']['high']['293']['turn']:.4f}。",
     )
     q = Chart(
         p,
@@ -339,7 +339,7 @@ def positions(p, d):
             ka = d["pairs"]["ka"]
             legend = [
                 ("atomx 磁响应", AX),
-                ("耦合双孔", CTRL),
+                ("跨靶出射场", CTRL),
                 ("NIST Theory", REF),
                 ("FAC 单组态", VIOLET),
             ]
@@ -348,7 +348,7 @@ def positions(p, d):
                 (
                     [
                         v[b]
-                        for v in d["propagate"]["ka"]["errors_eV"]["channel"].values()
+                        for v in d["static"]["ka"]["errors_eV"]["cross"].values()
                         for b in ("KL2", "KL3")
                     ],
                     CTRL,
@@ -375,7 +375,7 @@ def positions(p, d):
         lead = f"RMSE {main['rmse']:.3f} eV，最大绝对偏差 {main['max_abs']:.3f} eV"
         if key == "ka":
             lead = f"左 KL₂，右 KL₃。磁响应 {ka['wins']}/{n} 线比 NIST 理论更接近实测"
-            note = f"耦合双孔 MAE {d['propagate']['ka']['summary']['channel']['mae_eV']:.3f} eV。Hg 劈裂仍偏大。"
+            note = f"跨靶场 MAE {d['static']['ka']['summary']['cross']['mae_eV']:.4f} eV，{d['static']['ka']['wins']['theory']}/24 优于 NIST，最坏线仍落后。"
         elif key == "xps16":
             note = f"优于 SCAN {row['wins']}/{n}，优于 evGW₀ {row['evGW0']['wins']}/{n}。两项均为文献值。"
         else:
@@ -385,7 +385,7 @@ def positions(p, d):
         p,
         8,
         "Ce 气相与晶体   ·   相对偏差 / %",
-        [("气相或垂直线", AX), ("动态偶极边带峰", CTRL)],
+        [("气相或垂直线", AX), ("解析 Y · 振电峰", CTRL)],
     )
     names = ["0→2", "0→3", "1→3", "膜Ⅰ", "膜Ⅱ", "EFGⅠ", "EFGⅡ"]
     q.axes(range(1, 8), [-4, -3, -2, -1, 0, 1], names, (0.5, 7.5))
@@ -394,7 +394,9 @@ def positions(p, d):
         values = [] if j else list(ce["gas"]["relative"])
         for sample in ("film", "paterek"):
             band = (
-                d["coupled"]["ce"]["dynamic"]["bands"][sample]
+                d["static"]["ce"]["samples"][sample]["independent"]["scores"][
+                    "screened"
+                ]
                 if j
                 else ce["bands"][sample][mode]
             )
@@ -407,7 +409,7 @@ def positions(p, d):
             p.marker(x, y, col, 3)
     q.caption(
         f"Ce IV 三线最大偏差 {ce['gas']['max_relative']:.3%}，EFG 第一带仍偏低",
-        "膜的垂直双带均在 1% 内。两样品的第一带边带峰均超限。",
+        f"振电第一带相差 {d['static']['ce']['first_shift_cm1']:.2f} cm⁻¹，实测 {d['static']['ce']['observed_shift_cm1']:.2f}。两样品第一带均超出 1%。",
     )
 
 
@@ -544,7 +546,7 @@ def additional(p, d):
         [
             (
                 "Fe XVII  ·  3C/3D",
-                f"实测 {f['measured']:.2f}   n≤4 双激发 {d['propagate']['fe']['d4']['ratio']:.3f}   Kühn 理论 {f['paper']:.2f}",
+                f"实测 {f['measured']:.2f}   双激发 {d['propagate']['fe']['d4']['ratio']:.3f}   零占据 {d['static']['virtual']['d4']['ratio']:.3f}   理论 {f['paper']:.2f}",
             ),
             ("Ne⁷⁺  ·  Kα", "q/r 偏低 8.90/13.88 meV，理论低 1.9/8.6"),
             ("类氦  ·  Ti、Fe", "4 线 MAE 0.1984 eV，Artemyev 0.1903"),
@@ -619,7 +621,7 @@ def draw(canvas, d, runs):
     p.text(
         PAD + 52,
         1320,
-        "回顾性验证。黑色为实验，青色为 atomx 或联合计算，橙色与紫色为外码或文献理论。分图中的蓝色为内部方案。XPS 使用 PySCF，新增组解收缩重原子 s 轨道。第 43–47 页给出本轮对照和未过项。",
+        "回顾性验证。黑色为实验，青色为 atomx 或联合计算，橙色与紫色为外码或文献理论。分图中的蓝色为内部方案。XPS 使用 PySCF，新增组解收缩重原子 s 轨道。第 48–53 页给出本轮对照和未过项。",
         12,
         GREY,
     )
@@ -639,20 +641,20 @@ def draw(canvas, d, runs):
         ("分图数值与样本顺序", "spectra_atlas/evidence.json"),
         ("39 项清单", "spectra_atlas/overview.json"),
         ("实验数据库", "experimental_spectra/README.md"),
-        ("Kα 双孔", "nist_causal/ka_mix.md"),
-        ("Fe XVII", "spectra_atlas/fe_double.md"),
-        ("Cu 归因", "spectra_atlas/cu_path.md"),
+        ("Kα 跨靶", "nist_causal/ka_cross.md"),
+        ("Fe XVII", "spectra_atlas/fe_virtual.md"),
+        ("Cu 归因", "spectra_atlas/cu_coherent.md"),
         ("独立 Si", "spectra_atlas/si_pair.md"),
         ("Ce 双带", "branch_physics/ce_modes2.md"),
-        ("EFG 位移", "branch_physics/ce_efg.md"),
-        ("全程计时", "spectra_atlas/fe_fast.md"),
+        ("EFG 位移", "branch_physics/ce_ygrid.md"),
+        ("全程计时", "spectra_atlas/fe_blocks.md"),
         ("散射与跃迁", "systematic_xray_2026_10_02/README.md"),
     ]:
         x = p.link(x, 1365, name, path)
     p.text(
         W - PAD,
         1365,
-        "ATOMX     /     EXPERIMENT   +   THEORY     ·     01 / 47",
+        "ATOMX     /     EXPERIMENT   +   THEORY     ·     01 / 53",
         11,
         GREY,
         True,

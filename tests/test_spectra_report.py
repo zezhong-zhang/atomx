@@ -386,5 +386,45 @@ def test_propagation_controls_and_homepage():
         assert q["controlled"] and 1 < (a + e) / (b + c) < 10
         np.testing.assert_allclose(q["ratios"], [a / b, e / c, (a + e) / (b + c)])
     view = (evidence.HERE / "index.html").read_text()
-    assert "47 页矢量报告" in view
+    assert "53 页矢量报告" in view
     assert f"{fe['d4']['mae']:.3f} eV" in view
+
+
+def test_static_trials_keep_the_original_observations():
+    d = evidence.read("spectra_atlas/evidence.json")["data"]
+    u = evidence.static_suite.summary(d["propagate"])
+    assert json.loads(json.dumps(u)) == d["static"]
+    k = u["ka"]
+    assert k["wins"]["theory"] == 14
+    assert k["passes"]["linear"] and not k["passes"]["theory"]
+    assert k["errors_eV"]["cross"]["Hg"]["splitting"] > 0.87
+    assert abs(k["components_eV"]["Hg"]["field"]["splitting"]) < 0.001
+    assert u["fe"]["kk"]["mae"] > u["fe"]["fackk"]["mae"]
+    f = u["virtual"]
+    assert f["d4"]["mae"] > f["old_d4"]["mae"]
+    assert 0.04 < abs(f["d4"]["ratio"] - 3.51) < 0.07
+    assert abs(f["d4"]["velocity_ratio"] - 3.51) < 0.07
+    assert abs(f["d4"]["ratio"] - f["fixed_d4"]["ratio"]) < 1e-4
+    q = u["cu"]["scores"]
+    assert q["middle"]["293"]["turn"] < q["middle"]["293"]["feff"]
+    assert q["full"]["293"]["turn"] > q["full"]["293"]["feff"]
+    assert q["high"]["293"]["turn"] > q["high"]["293"]["atomx"]
+    ce = u["ce"]
+    for s in ce["samples"].values():
+        assert (
+            s["coarse"]["hessian_relative_change"]
+            < 0.001
+            < s["previous_hessian_change"]
+        )
+        assert not s["independent"]["scores"]["screened"]["both"]
+        assert s["variable"]["ratio"][0] < ce["observed_ratio"][0]
+    assert len(u["speed"]["repeats"]) == 2
+    for name in ("single", "double"):
+        z = u["speed"][name]
+        a, b, c, e = z["wall"]
+        assert z["controlled"] == (z["peak"] < 16)
+        np.testing.assert_allclose(z["ratios"], [a / b, e / c, (a + e) / (b + c)])
+        assert u["stages"][name]["B"][1] <= u["stages"][name]["B"][2]
+    page = (evidence.HERE / "index.html").read_text()
+    assert "53 页矢量报告" in page
+    assert f"{f['d4']['ratio']:.3f}" in page and f"{f['d4']['mae']:.3f} eV" in page

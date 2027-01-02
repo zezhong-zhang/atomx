@@ -1404,8 +1404,19 @@ class VariationalCSFSolver:
         if (breit_operator_in_ci and dc_ci_kwargs is not None
                 and not per_block_orbitals):
             e_with = float(np.asarray(state_energies, dtype=float)[0])
-            e_without = float(np.asarray(
-                ci_solve(**dc_ci_kwargs).state_energies, dtype=float)[0])
+            if (self.exchange_contraction == "orbital"
+                    and self.breit_orbital_energies is None):
+                # Same frozen field and signed pair plan, evaluated without Breit.
+                from atomx.methods.csf.frozen import solve_static
+                dc_result = solve_static(
+                    self.csfs, orbitals_dict, dhf.bsp_data, self.Z, dhf.ns,
+                    nuclear_potential=dhf._nuclear_potential,
+                    convol_cache=getattr(dhf, "_convol_cache", None),
+                    max_determinants=self.max_determinants, include_breit=False,
+                )
+            else:
+                dc_result = ci_solve(**dc_ci_kwargs)
+            e_without = float(np.asarray(dc_result.state_energies, dtype=float)[0])
             E_Breit_operator = e_with - e_without
 
         if not breit_operator_in_ci and E_Breit:

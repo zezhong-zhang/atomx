@@ -16,6 +16,7 @@ def solve_static(
     nuclear_potential,
     max_determinants,
     convol_cache,
+    include_breit=True,
 ):
     """Apply the same centered EVD per symmetry block as complete dense CI."""
     n = len(csfs)
@@ -31,6 +32,7 @@ def solve_static(
         nuclear_potential=nuclear_potential,
         max_determinants=max_determinants,
         convol_cache=convol_cache,
+        include_breit=include_breit,
     ):
         end = start + len(idx)
         w, v, _ = _centered_dense_eigh(block, driver="evd")
@@ -45,6 +47,8 @@ def solve_static(
         vectors[:, order],
         provenance={
             "solver": "dense-frozen-blocks",
-            "breit": "static-breit-gaunt-retardation-in-blocks",
+            "breit": "static-breit-gaunt-retardation-in-blocks"
+            if include_breit
+            else "none",
         },
     )

@@ -28,7 +28,7 @@ Ryzen 9 9950X3D，逻辑核 10，BLAS、OMP、Numba 单线程，按 A、B、B、
 
 ## 重放
 
-在仓库根目录用项目环境执行。先验证存档和测试，再单独重算两组，预留 2 GiB 可用内存。旧源码需在本地 Git 对象库。当前求解器对应七个文件的 SHA-256 存于 `sources.orbital`，计时仪表与物理流程相互独立。
+在仓库根目录用项目环境执行。先验证存档和测试，再单独重算两组，预留 2 GiB 可用内存。旧源码需在本地 Git 对象库。历史求解器 B 固定为 `41169789`，对应七个文件的 SHA-256 存于 `sources.orbital`，计时仪表与物理流程相互独立。
 
 ~~~bash
 export PYTHONPATH=src:. OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMBA_NUM_THREADS=1
@@ -36,7 +36,11 @@ export PYTHONPATH=src:. OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS
 .venv/bin/python -m pytest -q tests/test_fe_fast.py
 out=$(mktemp -d)
 git archive 79160958 src | tar -x -C "$out"
-taskset -c 10 .venv/bin/python -m docs.spectra_atlas.fe_fast --before "$out/src" "$out/s.json"
-taskset -c 10 .venv/bin/python -m docs.spectra_atlas.fe_fast --before "$out/src" --doubles "$out/d.json"
+mkdir "$out/b"
+git archive 41169789 src | tar -x -C "$out/b"
+taskset -c 10 .venv/bin/python -m docs.spectra_atlas.fe_fast --before "$out/src" --after "$out/b/src" "$out/s.json"
+taskset -c 10 .venv/bin/python -m docs.spectra_atlas.fe_fast --before "$out/src" --after "$out/b/src" --doubles "$out/d.json"
 .venv/bin/python -m docs.spectra_atlas.fe_fast --combine "$out/s.json" "$out/d.json" "$out/all.json"
 ~~~
+
+后续同一交换路径下的角系数分解与配对计时见[静态组态相互作用](fe_blocks.md)。

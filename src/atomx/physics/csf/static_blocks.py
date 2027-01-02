@@ -7,11 +7,11 @@ import numpy as np
 from atomx.angular.csf_hamiltonian import (
     MAX_BLOCK_DETERMINANTS,
     csf_signature,
-    exact_block_matrix,
 )
 from atomx.numerics.radial_workspace import eval_orbital_pair, workspace_arrays
 from atomx.numerics.yk import compute_yk
 from atomx.physics.csf import matrix
+from atomx.physics.csf.paired_angular import block_matrices
 
 
 def static_evaluator(orbitals_dict, bsp_data):
@@ -83,6 +83,7 @@ def static_blocks(
     nuclear_potential,
     max_determinants,
     convol_cache,
+    include_breit=True,
 ):
     """Yield one dense block at a time, without allocating a global Hamiltonian.
 
@@ -100,13 +101,12 @@ def static_blocks(
     dc = matrix._radial_evaluator(
         orbitals, workspace, Z, ns, nuclear_potential=nuclear_potential
     )
-    breit = static_evaluator(orbitals, workspace)
+    breit = static_evaluator(orbitals, workspace) if include_breit else None
     cap = MAX_BLOCK_DETERMINANTS if max_determinants is None else max_determinants
-    for _, idx in matrix._group_csf_indices(csfs):
-        signatures = [csf_signature(csfs[i]) for i in idx]
-        yield (
-            idx,
-            exact_block_matrix(
-                signatures, dc, max_determinants=cap, breit_evaluator=breit
-            ),
-        )
+    groups = [idx for _, idx in matrix._group_csf_indices(csfs)]
+    blocks = [[csf_signature(csfs[i]) for i in idx] for idx in groups]
+    yield from zip(
+        groups,
+        block_matrices(blocks, dc, max_determinants=cap, breit_evaluator=breit),
+        strict=True,
+    )

@@ -22,6 +22,8 @@ EXTRA = (
     "physics/csf/static_blocks.py",
     "physics/csf/scalar_batch.py",
 )
+# The second solver is also historical. Pin its source independently of HEAD.
+ORBITAL_DIGEST = "94a6314aed7a82d83cb5024773b55c52b1bd0ee10f3b684da7a481f0aadd8d6b"
 BASE_DIGEST = "4974dc33d6fb4566e81b910df4ebaa0e01ed2dbc1434c3a43449e1ebbafa7253"
 THREADS = (
     "OPENBLAS_NUM_THREADS",
@@ -181,18 +183,25 @@ def check_double(run):
     return errors
 
 
+def digest(src):
+    return hashlib.sha256(json.dumps(src, sort_keys=True).encode()).hexdigest()
+
+
 def series(data):
     runs = data["runs"]
     if data["base"] != BASE or tuple(q["engine"] for q in runs) != ORDER:
         raise ValueError("protocol")
     if (
-        data["sources"]["orbital"] != source(HERE.parents[1] / "src/atomx")
-        or hashlib.sha256(
-            json.dumps(data["sources"]["standard"], sort_keys=True).encode()
-        ).hexdigest()
-        != BASE_DIGEST
+        digest(data["sources"]["orbital"]) != ORBITAL_DIGEST
+        or digest(data["sources"]["standard"]) != BASE_DIGEST
     ):
         raise ValueError("solver source")
+    return metrics(data)
+
+
+def metrics(data):
+    """Measure both protocols against the same signed independent snapshots."""
+    runs = data["runs"]
     double = data["doubles"]
     drift = np.zeros(4)
     eigen = 0.0
@@ -297,18 +306,26 @@ def summary(data):
 
 
 def benchmark(before, after, diagnostic, doubles):
+    roots = dict(standard=before.resolve(), orbital=after.resolve())
+    data = measure(
+        roots, BASE, ORDER, source, diagnostic, doubles, Path(__file__).resolve()
+    )
+    series(data)
+    return data
+
+
+def measure(roots, revision, order, identify, diagnostic, doubles, program):
     if any(os.getenv(k) != "1" for k in THREADS) or len(os.sched_getaffinity(0)) != 1:
         raise RuntimeError("need one CPU and single thread")
-    roots = dict(standard=before.resolve(), orbital=after.resolve())
     data = dict(
         doubles=doubles,
-        base=BASE,
+        base=revision,
         sources={
-            k: source(v / "atomx", legacy=k == "standard") for k, v in roots.items()
+            k: identify(v / "atomx", legacy=k == "standard") for k, v in roots.items()
         },
         runs=[],
     )
-    for engine in ORDER:
+    for engine in order:
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "result"
             loads = [os.getloadavg()[0]]
@@ -322,7 +339,7 @@ def benchmark(before, after, diagnostic, doubles):
             with subprocess.Popen(
                 [
                     sys.executable,
-                    str(Path(__file__).resolve()),
+                    str(program),
                     *(["--doubles"] if doubles else []),
                     "--worker",
                     engine,
@@ -345,7 +362,6 @@ def benchmark(before, after, diagnostic, doubles):
             q.update(wall=wall, load=loads)
             data["runs"].append(q)
             print(engine, wall, max(loads), flush=True)
-    series(data)
     return data
 
 

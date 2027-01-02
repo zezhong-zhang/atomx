@@ -21,6 +21,7 @@ from docs.spectra_atlas import (
     overview,
     pairs,
     propagate,
+    static_suite,
 )
 from docs.spectra_tier2.satellites import figure
 from scripts.experimental_spectra import records
@@ -142,11 +143,13 @@ def evidence():
     r = np.sum((kernel - cu[1]) ** 2) / np.sum(cu[1] ** 2)
     np.testing.assert_allclose(r, rows["293"]["control"]["R"], atol=1e-9, rtol=0)
     baseline = lines.summary()
+    previous = propagate.summary()
     return dict(
         cover=cover,
         pairs=pairs.summary(cover, baseline),
         coupled=coupled.summary(cover, baseline),
-        propagate=propagate.summary(),
+        propagate=previous,
+        static=static_suite.summary(previous),
         lines=baseline,
         losses=loss.summary(),
         cohort=original["matched_ids"],
@@ -169,6 +172,7 @@ def inputs():
         *pairs.SOURCES,
         *coupled.SOURCES,
         *propagate.SOURCES,
+        *static_suite.SOURCES,
         *lines.SOURCES,
         *loss.SOURCES,
         "spectra_atlas/overview.json",
