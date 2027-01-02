@@ -26,12 +26,16 @@ docs as a recorded failure.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import sys
 import time
+from dataclasses import asdict
 from pathlib import Path
+from tempfile import NamedTemporaryFile
+from zipfile import BadZipFile
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "8")
 import numpy as np  # noqa: E402
@@ -44,6 +48,7 @@ from atomx.embedding import charge_transfer_multiplet as ai  # noqa: E402
 from atomx.embedding.charge_transfer_multiplet import ConfigIntegrals  # noqa: E402
 from atomx.embedding.wannier_l23 import (  # noqa: E402
     cluster_one_body,
+    d_density_matrix,
     projected_wannier,
 )
 
@@ -55,22 +60,23 @@ SYSTEMS = {
     "CuO": dict(run="/data/runs/abacus_l23/CuO", tm="Cu", ion="Cu2+", n_d=9),
 }
 GAMMA_L3, GAMMA_L2 = 0.30, 0.60
+TEMPERATURE_K, BOLTZMANN_CUT, LANCZOS_STEPS = 300.0, 1e-3, 400
 
 
-def wannier_inputs(name: str) -> dict:
+def wannier_inputs(name: str, *, require_density=True, update=True) -> dict:
     cache = OUT / "wannier" / f"{name}.npz"
     if cache.exists():
-        z = np.load(cache, allow_pickle=True)
-        res = {k: z[k] for k in z.files}
-        if "d_rho" in res:
+        with np.load(cache, allow_pickle=False) as z:
+            res = {k: z[k] for k in z.files}
+        if not require_density or "d_rho" in res:
             return res
         s = SYSTEMS[name]                         # older cache: add the DFT d density matrices
-        from atomx.embedding.wannier_l23 import d_density_matrix
         for tag, ox in (("d", False), ("pd", True)):
             wm = projected_wannier(s["run"], tm=s["tm"], with_oxygen=ox)
             tm0 = [a for a, _, t, _ in wm.labels if t == "d"][0]
             res[f"{tag}_rho"] = d_density_matrix(wm, tm0, s["n_d"])
-        np.savez(cache, **res)
+        if update:
+            np.savez(cache, **res)
         return res
     s = SYSTEMS[name]
     res = {}
@@ -78,6 +84,8 @@ def wannier_inputs(name: str) -> dict:
         wm = projected_wannier(s["run"], tm=s["tm"], with_oxygen=ox)
         tm0 = [a for a, _, t, _ in wm.labels if t == "d"][0]
         c = cluster_one_body(wm, tm0)
+        if require_density and not update:  # FP-A reads projections without upgrading the archive
+            res[f"{tag}_rho"] = d_density_matrix(wm, tm0, s["n_d"])
         res[f"{tag}_h_d"] = c.h_d
         res[f"{tag}_min_singular"] = wm.min_singular
         res[f"{tag}_block"] = np.array(wm.band_block)
@@ -86,8 +94,9 @@ def wannier_inputs(name: str) -> dict:
             res["pd_bonds"] = np.array(c.bond_lengths)
             # PBE occupation of the d Wannier functions (from the p-d Wannier Hamiltonian)
             res["pd_n_d"] = _wannier_nd(wm, tm0, s["n_d"])
-    cache.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(cache, **res)
+    if update:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        np.savez(cache, **res)
     return res
 
 
@@ -164,9 +173,9 @@ def aspherical_dc(name: str, rho: np.ndarray, kappa: float) -> np.ndarray:
     return ai.multipole_mean_field(rho, kappa * src.F2dd, kappa * src.F4dd)
 
 
-def lfm_spectrum(name: str, kappa: float, adc: bool = False, jex: bool = False):
+def _lfm_blocks(name: str, kappa: float, adc: bool, jex: bool):
     s = SYSTEMS[name]
-    w = wannier_inputs(name)
+    w = wannier_inputs(name, require_density=adc, update=False)
     h_d = downfold(w) if name == "CuO" else w["d_h_d"]
     if adc:
         h_d = h_d - aspherical_dc(name, w["pd_rho"] if name == "CuO" else w["d_rho"], kappa)
@@ -176,22 +185,31 @@ def lfm_spectrum(name: str, kappa: float, adc: bool = False, jex: bool = False):
     bf = ai.block_from_integrals(fin, h_d, kappa=kappa)
     if jex:      # Weiss field h = z J2 S from PBE+U(linear response) total energies (NiO only)
         bi.spin_field = bf.spin_field = 6 * json.loads((OUT / "nio_j2.json").read_text())["J2_eV"]
-    return _spectrum(s["n_d"], bi, bf, fin.zeta_p, with_ligands=False)
+    return s["n_d"], bi, bf, fin.zeta_p
+
+
+def lfm_spectrum(name: str, kappa: float, adc: bool = False, jex: bool = False):
+    return _spectrum(*_lfm_blocks(name, kappa, adc, jex), with_ligands=False)
 
 
 def _spectrum(n_d, bi, bf, zeta_p, *, with_ligands, max_holes=2):
-    # coarse pass with uniform width to place the L3/L2 boundary
-    om = np.arange(-150.0, 150.0, 0.05)      # wide: absolute offsets depend on F0 conventions
-    probe = ai.l23_spectrum(n_d, bi, bf, with_ligands=with_ligands, max_ligand_holes=max_holes, omega_eV=om,
-                            gamma_l3_eV=GAMMA_L3, gamma_l2_eV=GAMMA_L3, l3_l2_split_eV=1e9)
-    sp = probe.spectrum
+    # Match the standalone dense ensemble, including thermally occupied
+    # roots beyond 24. Use the same sparse roots for all three axes.
+    st_i = ai.ras_states(n_d, 6, max_holes, with_ligands)
+    st_f = ai.ras_states(n_d, 5, max_holes, with_ligands)
+    prepared = ai.prepare_l23_blocks(st_i, st_f, bi, bf, n_ground=len(st_i) if len(st_i) <= 400 else 24,
+                                     temperature_K=TEMPERATURE_K, boltzmann_cut=BOLTZMANN_CUT)
+
+    def scan(**kwargs):
+        return prepared.l23_spectrum(**kwargs, n_lanczos=LANCZOS_STEPS)
+
+    om = np.arange(-150.0, 150.0, 0.05)
+    sp = scan(omega_eV=om, gamma_l3_eV=GAMMA_L3, gamma_l2_eV=GAMMA_L3, l3_l2_split_eV=1e9).spectrum
     onset = float(om[np.argmax(sp >= 0.05 * sp.max())])
     om = np.arange(onset - 8.0, onset + 1.5 * zeta_p + 25.0, 0.02)
-    probe = ai.l23_spectrum(n_d, bi, bf, with_ligands=with_ligands, max_ligand_holes=max_holes, omega_eV=om,
-                            gamma_l3_eV=GAMMA_L3, gamma_l2_eV=GAMMA_L3, l3_l2_split_eV=1e9)
+    probe = scan(omega_eV=om, gamma_l3_eV=GAMMA_L3, gamma_l2_eV=GAMMA_L3, l3_l2_split_eV=1e9)
     cut = split_point(om, probe.spectrum, onset, zeta_p)
-    res = ai.l23_spectrum(n_d, bi, bf, with_ligands=with_ligands, max_ligand_holes=max_holes, omega_eV=om,
-                          gamma_l3_eV=GAMMA_L3, gamma_l2_eV=GAMMA_L2, l3_l2_split_eV=cut)
+    res = scan(omega_eV=om, gamma_l3_eV=GAMMA_L3, gamma_l2_eV=GAMMA_L2, l3_l2_split_eV=cut)
     return res, cut
 
 
@@ -401,7 +419,106 @@ def baselines() -> dict:
     return out
 
 
+def _manifest(value):
+    """Encode named values with exact array fingerprints and no pickle."""
+    def array(a):
+        if isinstance(a, np.generic):
+            return a.item()
+        if not isinstance(a, np.ndarray) or a.dtype.hasobject:
+            raise TypeError("expected numeric spectral data")
+        return dict(shape=a.shape, dtype=a.dtype.str, sha256=hashlib.sha256(a.tobytes()).hexdigest())
+
+    return json.dumps(value, sort_keys=True, allow_nan=False, default=array)
+
+
+def _digest(value):
+    return hashlib.sha256(_manifest(value).encode()).hexdigest()
+
+
+def _lfm_sources():
+    """Bind the loaded L-edge implementation and its operator dependencies."""
+    import numba
+    import scipy
+
+    from atomx.angular import wigner
+    from atomx.embedding import (
+        abacus_cf,
+        bitset,
+        core_spectra,
+        ed_dmft,
+        impurity,
+        wannier_l23,
+    )
+
+    modules = (ai, abacus_cf, bitset, core_spectra, ed_dmft, impurity, wannier_l23, wigner)
+    files = {mod.__name__: Path(mod.__file__) for mod in modules}
+    files["fp_xas_atomx"] = Path(__file__)
+    return dict(files={k: hashlib.sha256(v.read_bytes()).hexdigest() for k, v in files.items()},
+                python=sys.version, numpy=np.__version__, scipy=scipy.__version__, numba=numba.__version__)
+
+
+def _lfm_replay(path, key):
+    """A missing or damaged cache entry is a miss. Never read legacy NPZs here."""
+    try:
+        with np.load(path, allow_pickle=False) as saved:
+            omega, mu = saved["omega"], saved["mu"]
+            meta = json.loads(str(saved["meta"]))
+            if (not isinstance(meta, dict) or meta.get("spectrum_key") != key
+                    or hashlib.sha256(str(saved["manifest"]).encode()).hexdigest() != key
+                    or omega.ndim != 1 or not omega.size or mu.shape != omega.shape
+                    or not np.isfinite(omega).all() or not np.isfinite(mu).all()
+                    or not np.all(np.diff(omega) > 0)
+                    or str(saved["digest"]) != _digest([omega, mu, meta])):
+                return None
+            return omega, mu, meta
+    except (OSError, BadZipFile, ValueError, KeyError, TypeError, EOFError):
+        return None
+
+
+def _lfm_prediction(model, name):
+    if not re.fullmatch(r"FP-A(80|(?:ci|at)?(?:-aDC|\+Jex)?)", model):
+        raise ValueError(f"unsupported ligand-field model {model}")
+    if model.endswith("+Jex") and name != "NiO":
+        raise ValueError("the J2 exchange field is specific to NiO")
+    kappa = model_kappa(model, name)
+    blocks = _lfm_blocks(name, kappa, model.endswith("aDC"), model.endswith("+Jex"))
+    n_d, initial, final, zeta = blocks
+    # The script hash binds all three grids, onset and split rules. These
+    # spectra are unscored. The current measurement is evaluated on every hit.
+    identity = dict(version=1, model=model, oxide=name, ion=SYSTEMS[name]["ion"], n_d=n_d,
+                    initial=asdict(initial), final=asdict(final), zeta_p=zeta, kappa=kappa,
+                    gamma_eV=[GAMMA_L3, GAMMA_L2], temperature_K=TEMPERATURE_K, kB_eV_K=ai.KB_EV,
+                    boltzmann_cut=BOLTZMANN_CUT, n_lanczos=LANCZOS_STEPS, sources=_lfm_sources())
+    key = _digest(identity)
+    path = OUT / "fp_a_cache" / f"{key}.npz"
+    cached = _lfm_replay(path, key)
+    if cached is not None:
+        return cached
+    res, cut = _spectrum(*blocks, with_ligands=False)
+    omega, mu = res.omega_eV, res.spectrum
+    meta = dict(kappa=kappa, dims=list(res.dims), l3_l2_cut_rel_eV=cut,
+                n_ground_states=len(res.ground_weights), sum_rule=float(res.sum_rule),
+                spectrum_key=key)
+    if _lfm_sources() != identity["sources"]:
+        raise RuntimeError("L-edge sources changed during calculation, restart before caching")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+        try:
+            np.savez(tmp, omega=omega, mu=mu, meta=json.dumps(meta),
+                     manifest=_manifest(identity), digest=_digest([omega, mu, meta]))
+            tmp.close()
+            os.replace(tmp.name, path)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
+    return omega, mu, meta
+
+
 def run_model(model: str, name: str):
+    if model.startswith("FP-A"):
+        om, mu, meta = _lfm_prediction(model, name)
+        sc = score(name, om, mu)
+        sc.update(model=model, **meta)
+        return sc
     kappa = model_kappa(model, name)
     cache = OUT / f"atomx_{model}_{name}.npz"
     meta = {}
@@ -410,9 +527,7 @@ def run_model(model: str, name: str):
         om, mu = z["omega"], z["mu"]
         meta = json.loads(str(z["meta"])) if "meta" in z.files else {}
     else:
-        res, cut = (lfm_spectrum(name, kappa, adc=model.endswith("aDC"), jex=model.endswith("+Jex"))
-                    if model.startswith("FP-A")
-                    else mlft_spectrum(name, model))
+        res, cut = mlft_spectrum(name, model)
         om, mu = res.omega_eV, res.spectrum
         meta = dict(kappa=kappa, dims=list(res.dims), l3_l2_cut_rel_eV=cut, n_ground_states=len(res.ground_weights),
                     sum_rule=float(res.sum_rule), **getattr(res, "extra", {}))

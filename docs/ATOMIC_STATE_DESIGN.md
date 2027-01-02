@@ -9,7 +9,7 @@ checkout. They retain the original evidence location and are not GitHub links.
 
 ## Current implementation status
 
-Checked against the working-tree source on 2026-10-05. The numbered increments
+The retained real-CI view was checked on 2027-01-02. The numbered increments
 below retain their progression and measured evidence; statements about what an
 earlier increment lacked do not override this current interface summary.
 
@@ -20,7 +20,8 @@ earlier increment lacked do not override this current interface summary.
 | Frozen physical subspace tracking | `CIBasisTracking`, explicitly supplied as `level_tracking` to lower-level orbital functionals | Ambiguous/lost identity rejects a trial; not enabled implicitly by `CILevel` or `Atom` |
 | Shared radial integrals | `CIRadialSnapshot` and prepared common-orbital channel providers | Reuse is tied to the full owned Hamiltonian/radial snapshot |
 | Finite-space coherent loss dynamics | `TwoElectronCoherentModel` / `MultiElectronCoherentModel`, complete retained-orbital residual sectors | Projected frozen-ion direct Hartree DW and explicit reservoir gates |
-| Unified views and independent-orbital transformations | Proposed `atom.state(...)`, `AtomicStateView`, and structured `PreparedDensity` | Not implemented; no implicit dynamic orbital relaxation or biorthogonal bridge |
+| Observable level or mixture | [`AtomicStateView.from_ci`](../src/atomx/physics/csf/state_view.py) | Complete retained real B-spline CI only. Signed scalar and DC radial contractions at fixed N |
+| Unified views and independent-orbital transformations | Proposed `atom.state(...)` and structured `PreparedDensity` | No implicit dynamic orbital relaxation or biorthogonal bridge |
 
 The source contracts are in [level selection](../src/atomx/physics/csf/levels.py),
 [state averages](../src/atomx/physics/csf/state_average.py),
@@ -110,7 +111,7 @@ does not fabricate a retained-H snapshot or a partial-spectrum optimizer.
 |---|---|---|---|
 | CI 空间 | 固定电子数、组态、J/宇称块、相关空间 | 正式 jj CSF 枚举、完整残余 Fock 扇区及成本 cap | 自适应大空间/相关空间收敛 |
 | 轨道优化目标 | 对哪些 CI 能级的能量求驻值 | 基态、固定单/多电荷 EOL、显式低层基底跟踪 | 统一活跃/冻结轨道及公共跟踪输入 |
-| 性质的物理态 | 能量、密度、占据、散射及跃迁的输入 | 结果默认基态；跃迁可分辨 CI 能级 | 不修改结果的显式 state/ensemble view |
+| 性质的物理态 | 能量、密度、占据、散射及跃迁的输入 | 默认基态、CI 分辨跃迁、完整实 CI 态的能量与标量期望 | 统一性质入口、相干和跨基底算符 |
 | 动力学制备 | 初始占率、磁子态及相干相位 | CI 选择器、非偏振混合；显式磁密度 | 绑定基底的纯态/密度对象、离子和跨扇区混合制备 |
 | 能量参考 | 显示及旋转框架的原点 | 当前共享扇区能量与显式 photon ladders | 统一能量零点及制备/观测时间记录 |
 
@@ -165,29 +166,73 @@ trajectory = driver.solve(pulse)
 结构化接口或任意离子扇区制备。这些应按下述契约实现，而非重新塞进
 `config` 或把 `.total_energy`、`.occupations` 改成优化平均。
 
-## 3. 物理态视图（后续设计）
+## 3. 物理态视图（完整实 CI 已接入）
 
-拟议 `atom.state(CILevel(...))` 返回不可变 `AtomicStateView`，绑定已求解
-的原子快照：核模型、哈密顿量修正、CSF 顺序、轨道/积分空间、完整
-CI 能量和混合矩阵的身份。视图同时记录原始选择器与已解析列号。
-“ground”须明确是整个已保留空间的最低能子空间；某 J/宇称块的 root 0
-不一定是整个原子的基态。实验基态也需要确认所建空间涵盖实际低能态。
+[`AtomicStateView`](../src/atomx/physics/csf/state_view.py) 读取既有 CI 解。
+以下示例的 `args` 是同一次求解的 CSF、共同轨道、轨道顺序、B-spline
+工作区、Z 和 ns。有限核、行列式上限和横向交换选项须与求解时一致。
 
-性质通过视图的态密度消费公共算符：
+```python
+from atomx import CILevel, CILevelPopulation
+from atomx.methods.ci import ci_solve
+from atomx.physics.csf.state_view import AtomicStateView
+
+args = (csfs, orbitals, orbital_basis, workspace, Z, ns)
+options = dict(nuclear_potential=nuclear_potential)
+result = ci_solve(*args, retain_hamiltonian=True, **options)
+population = CILevelPopulation(((CILevel(0, 1, 1), 1), (CILevel(2, 1), 3)))
+state = AtomicStateView.from_ci(result, population, *args, **options)
+energy = state.energy_Ha
+counts = state.occupations
+expectation = state.one_body_expectation_Ha(bound_probe)
+```
+
+- `selection` 接受单个 `CILevel` 或 `CILevelPopulation`。后者表示逐能级
+  总布居，在各 M 上均分。视图记录原选择器、按谱列排列的
+  `selected_columns` 和归一化 `level_weights`。某一对称块的第零根
+  可能高于其他块的最低能级。保留空间最低能级与实验基态的对应关系需另验。
+  视图只读，不触发 SCF，也不改变轨道优化目标和动力学制备。
+- [保留的 H](../src/atomx/physics/csf/hamiltonian_snapshot.py) 绑定核势积分节点、
+  径向旋量及相位、工作区和度量、CSF 耦合与顺序、轨道顺序、算符和频率表。
+  构造时复核这些输入并共享 H。完整 float64 能谱与有符号混合矩阵以只读副本
+  保存。每个视图需约 `8 n²` 字节保存 n 个根的混合矩阵，另计分块检查的
+  临时矩阵和径向权重。`state_sha256` 绑定 H 输入与矩阵摘要、全部本征对、
+  选择器与归一化布居。单列整体变号也会改变摘要，标量期望应保持不变。
+- `CILevelPopulation.weights` 检查正交性、块内排序、同对称简并等权。
+  视图对同块能差小于 `1e-10` Ha 的根额外要求归一化布居严格相等，
+  避免极小的单根布居通过绝对容差后使观测量依赖简并基底的选取。
+  另检查固定电子数、完整谱、跨块精确零和所有列的原始 H 残差
+  \(\max_i\|Hc_i-E_i c_i\|_2\le10^{-10}\) Ha。无保留 H、部分谱、整数列号、
+  优化权重及归一化下溢均拒绝。该检查不证明轨道驻值或模型空间收敛。
+- `dc_radial_weights` 逐根调用 `CIRadialDensity.contract_bilinear`，保留
+  混合项及其符号，只对各能级的结果做布居平均。`occupations` 按
+  `(n, kappa)` 给出电子数，和与 N 的绝对偏差须不超过 \(10^{-8}\)。
+  `bound_probe` 是覆盖相同全部轨道且无下折叠芯层的
+  [`CIEffectiveOneBody`](../src/atomx/physics/csf/effective_one_body.py) 实标量。
+  期望值以 Ha 返回，不把探针加入 H。`energy_Ha` 使用完整 H 的电子能零，
+  可含静态 Breit 或有限频率横向交换。径向权重只覆盖 Dirac–Coulomb 部分。
+
+[实算回归](../tests/test_ci_state_view.py) 使用 Z=2 点核，ns=35、ks=9、
+箱半径 30 a₀ 的固定 1s、2s 旋量及两电子完整四个 CSF。取
+\(h_{12}=h_{21}=1\) Ha、对角元为零，J=0 偶宇称前两根的期望分别为
++0.801846 和 −0.736154 Ha。两根及上述混合的非对角期望与独立零阶张量
+提升一致，h+V 径向重构与本征能的最大差为 \(2.7\times10^{-15}\) Ha。
+另验轨道变号协变、权重 \(10^{-17}\) 的弱信号、投影构造的单电子简并子空间
+旋转以及错配拒绝。这些是有限空间内部检验，未与实验比较。
+
+### 后续接口
+
+`atom.state(...)`、统一性质调用 `state=` 或 `initial=/final=` 与
+`PreparedDensity` 仍待接入。相干密度需要完整交叉 RDM
 
 \[
 \gamma_{ab}=\mathrm{Tr}(\rho\,a_b^\dagger a_a),\qquad
 \Gamma_{ab,cd}=\mathrm{Tr}(\rho\,a_a^\dagger a_b^\dagger a_d a_c).
 \]
 
-先实现分辨能级与非相干能级混合 RDM，复用 `CIRadialDensity`；相干
-密度需要完整交叉 RDM，而不能仅把本征向量系数平方当作占率。检查
-`Tr γ = N`、对称性、Hermiticity、正定性及完整哈密顿量能量闭合。
-纯 M 态可能具有非球对称多极密度，不能无提示压成球平均密度来做成像。
-
-性质调用显式传 `state=` 或 `initial=/final=`；原子已有默认基态接口
-保持兼容，但结果里标记其状态定义。状态转换是读操作，不隐式启动
-SCF。不同视图共享昂贵原子数据，仅缓存与状态相关的收缩。
+需分别检查对称性、Hermiticity、正定性及完整算符能量闭合。纯 M 态
+可能具有非球对称多极密度，不能无提示压成球平均密度来做成像。
+跨轨道基底的态与算符仍需显式变换。
 
 ## 4. 优化目标、弛豫及态跟踪
 
@@ -285,8 +330,8 @@ SCF。不同视图共享昂贵原子数据，仅缓存与状态相关的收缩�
 | 顺序 | 交付 | 独立门禁 |
 |---|---|---|
 | 已接入 | 共享 CILevel/CILevelPopulation，两个 CI driver 的父态初始化 | J/宇称能量交错、简并旋转、零通量指数衰减、默认算符等价 |
-| 下一步 | 绑定不可变快照的 AtomicStateView/PreparedDensity | 迹/粒子数/相位协变、错误基底拒绝、覆盖初态的实际记录 |
-| 下一步 | 明确态输入的性质/RDM/成像消费 | 完整 h+V 能量闭合、磁多极检查、解析/独立参考 |
+| 已接入 | 完整实 CI 的 AtomicStateView | 固定 N、相位协变、错误基底拒绝、h+V 能量闭合及独立标量收缩 |
+| 下一步 | PreparedDensity、统一性质/RDM/成像消费 | 覆盖初态的实际记录、磁多极检查、解析/独立参考 |
 | 已接入 | 一般 N→N−1 有限空间共同轨道通道 | N=2,3,4 独立费米锚、完整残余空间、真实 N3 电离、相位/时间/径向门 |
 | 已接入 | 多 N 共同轨道平均；显式低层基底跟踪 | 多电荷切向梯度与跟踪身份门；末态/活跃空间收敛仍需独立检验 |
 | 随后 | 静态交换 DW、合法的独立轨道转换 | 方程残差、渐近相位/归一化、正交、PI/RR 互逆与参考对照 |
@@ -313,7 +358,7 @@ CI 优化与轨道旋转可改变名义壳层标签的身份。能量排序的 `
 
 prepared channel provider 可直接复用于 driver，共同缓存包含末态势、κ、
 ε 和投影约定；回归检查禁止相同表再次调用 DW 求解器。它不提供跨
-原子快照的全局振幅缓存，也没有取代尚未实现的 AtomicStateView。
+原子快照的全局振幅缓存。后续的实 CI 观测态视图见 §3。
 
 Finite-time reservoir certification and exact sparse representation have since
 been added: see the reservoir increment (local evidence: `xfel_radiative_bound_2026_10_04/README.md`).
@@ -335,7 +380,7 @@ nonlocal exchange, vacuum shifts or microscopic bath certification is implied.
 或壳层标签删支路。残差积分给出精确轨迹的解析模型比较，上层记录
 独立的数值加密证据，不能把它混成微观环境或严格数值区间证明。
 本增量当时未提供联合电荷弛豫或跟踪；当前实现见 §10 及顶部状态表。
-`AtomicStateView` 仍为拟议 API。
+当时拟议的 `AtomicStateView` 已在 §3 限定范围内实现。
 
 ## 10. 共同轨道多电荷优化的当前实现
 
@@ -345,7 +390,7 @@ Atom/MCDHF 求解器。显式 parent 空间与完整 retained-orbital daughter
 径向梯度。接受谱缓存绑定 functional 和完整轨道内容，通道 provider
 独立重建的离子谱与目标谱逐项一致。此增量更新上节的“未提供联合电荷
 弛豫”：现在提供固定权重的共同轨道联合优化，仍无独立初/末态轨道、
-双正交变换或动态弛豫。`AtomicStateView` 仍为设计；显式低层
+双正交变换或动态弛豫。观测态视图见 §3。显式低层
 `CIBasisTracking` 后续已接入，见顶部状态表及其源码契约。
 
 共同轨道上的优化目标不应改变默认初态密度。新规格分别记录各电荷

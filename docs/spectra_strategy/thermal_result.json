@@ -1,0 +1,397 @@
+{
+  "checks": {
+    "direct_max_abs": 6.501466032204917e-13,
+    "lanczos_max_abs": 6.510347816401918e-13,
+    "strength_difference": 4.884981308350689e-14,
+    "wrong_origin_max_over_peak": 0.007630520737465416,
+    "xas_exact_max_abs": 3.9745984281580604e-14
+  },
+  "comparison": {
+    "archives": {
+      "atomx_FP-Aci+Jex_NiO.npz": {
+        "data_sha256": "f5ad8d3c77062aeab8662444a353acf938aed5485dedb8f6dd5cd58f77669a39",
+        "file_sha256": "541fae46aee24f41f425961a74e9929c2d3037b27bc9bbf4ae4a8999061d1a04"
+      },
+      "feff/feff_l23.npz": {
+        "data_sha256": "c806c1c7c7fe2b954fa9669e57d02e6eb2d5f1ca495fd6392ecf0d4b552a0b5b",
+        "file_sha256": "31bb426e99613d3dcbfc4fee367f2e72b1062886bacf13aac753080097f8094d"
+      },
+      "ocean_NiO.npz": {
+        "data_sha256": "6bc47f6d17cf4e50128b1c1beb01ea1923df28c257c4471ea19920fc0f825709",
+        "file_sha256": "9e94151d4254f64900ab263226571313b525bb12479b4c5966dd996a66e9d7e7"
+      },
+      "rixs_nio_FP-Aci+Jex.npz": {
+        "data_sha256": "40d2aea90f7ea60253030e6d68967e4ed6f93a5f57fc15b5b62a875264c42cac",
+        "file_sha256": "d9773d96ce4884cfb56193d7a7350582d11c6a1d7531e970aa2e9fcb882279fb"
+      }
+    },
+    "scan": {
+      "atlas_label": "BL-11 PEY",
+      "channel": "PEY",
+      "citation": "Masashi Ishii and Ritsumeikan SR Center (2021), BL11_Ni-L_001",
+      "conditions": {
+        "beamline": "BL-11",
+        "calibration": {
+          "calibration_position": "L3 peak maximum",
+          "energy": 854,
+          "energy_unit": "eV",
+          "standard_sample": "NiO"
+        },
+        "date": "2021/03/30",
+        "facility": "Ritsumeikan-SR",
+        "incident_angle_deg": 60
+      },
+      "data_sha256": "7fd69193e2dab3da695620154b19f11187efc9fbfc3d2316ad990d6c307f56d5",
+      "element": "Ni",
+      "kind": "curve",
+      "license": "CC-BY-4.0",
+      "locator": "nims_raw_data/0806fec7-4e87-471c-a85f-93abaca2e206/21033034.dat",
+      "material": "NiO",
+      "points": 207,
+      "processing": "Real eV, Ch1/I0 sorted by energy. Development beamtime, paired PEY/TEY.",
+      "scan_id": "nims-0806fec7-4e87-471c-a85f-93abaca2e206",
+      "sha256": "77eaf3a5894a5fedf52fd70c527adc68a01422bdfbf90d49cce09d627e4ecdd1",
+      "signal": "I/I0",
+      "source": "NIMS Materials Data Repository",
+      "url": "https://doi.org/10.48505/nims.3341",
+      "y_unit": "a.u."
+    },
+    "score": {
+      "FEFF10": {
+        "L2_minus_L3_exp": 17.04,
+        "L2_minus_L3_th": 17.5,
+        "abs_shift_eV": -2.598,
+        "branching_exp": 0.8176,
+        "branching_th": 0.2985,
+        "instrument_fwhm_eV": 0.2,
+        "nrms": 0.1439,
+        "oxide": "NiO",
+        "peaks": [
+          {
+            "exp_rel_eV": 0.0,
+            "theory_rel_eV": -0.06
+          },
+          {
+            "exp_rel_eV": 17.04,
+            "theory_rel_eV": 17.5
+          },
+          {
+            "exp_rel_eV": 18.06,
+            "theory_rel_eV": 17.5
+          }
+        ],
+        "pearson_r": 0.6133
+      },
+      "OCEAN": {
+        "L2_minus_L3_exp": 17.04,
+        "L2_minus_L3_th": 17.34,
+        "abs_shift_eV": 7.18,
+        "branching_exp": 0.8176,
+        "branching_th": 0.4659,
+        "instrument_fwhm_eV": 0.2,
+        "nrms": 0.0999,
+        "oxide": "NiO",
+        "peaks": [
+          {
+            "exp_rel_eV": 0.0,
+            "theory_rel_eV": -0.02
+          },
+          {
+            "exp_rel_eV": 17.04,
+            "theory_rel_eV": 17.34
+          },
+          {
+            "exp_rel_eV": 18.06,
+            "theory_rel_eV": 17.34
+          }
+        ],
+        "pearson_r": 0.8327
+      },
+      "atomx": {
+        "L2_minus_L3_exp": 17.04,
+        "L2_minus_L3_th": 18.46,
+        "abs_shift_eV": 883.9,
+        "branching_exp": 0.8176,
+        "branching_th": 0.7601,
+        "instrument_fwhm_eV": 0.2,
+        "nrms": 0.0581,
+        "oxide": "NiO",
+        "peaks": [
+          {
+            "exp_rel_eV": 0.0,
+            "theory_rel_eV": -0.14
+          },
+          {
+            "exp_rel_eV": 17.04,
+            "theory_rel_eV": 17.2
+          },
+          {
+            "exp_rel_eV": 18.06,
+            "theory_rel_eV": 18.46
+          }
+        ],
+        "pearson_r": 0.9491
+      }
+    },
+    "search_eV": 5.0,
+    "unkeyed_xas_max_abs": 0.011724831413031211,
+    "windows": {
+      "hi": 880.0,
+      "ion": "Ni2+ d8",
+      "l2": [
+        865,
+        876
+      ],
+      "l3": [
+        850,
+        862
+      ],
+      "lo": 848.0,
+      "post": [
+        885,
+        920
+      ],
+      "pre": [
+        835,
+        848
+      ],
+      "split": 863.0
+    },
+    "wrong_origin_replay_max_abs": 4.369837824924616e-13
+  },
+  "features": {
+    "anti_fraction": 0.0014330245706155778,
+    "dd_eV": [
+      1.0100000000000013,
+      1.8150000000000022,
+      2.990000000000003
+    ],
+    "dims": [
+      45,
+      60
+    ],
+    "gaps_eV": [
+      0.0,
+      0.10612514876966017
+    ],
+    "gates": {
+      "dd": [
+        true,
+        true,
+        true
+      ],
+      "ratio": false,
+      "spacing": false,
+      "spin": true
+    },
+    "incident_relative_eV": -30.019999999971525,
+    "l2_ratio": 1.2602903804078385,
+    "l2_split_eV": 1.260000000000197,
+    "rixs_total": 4.72979177191049,
+    "spin_eV": 0.13253412867006326,
+    "split_eV": -18.959999999969796,
+    "weights": [
+      0.983779150976348,
+      0.01622084902365195
+    ],
+    "xas_sum": 0.800000000000003
+  },
+  "input_sha256": "ea1dff72ce7a477d2feef0d0835ec12f5925affa512e440e63b123391b032a69",
+  "model": "NiO FP-Aci+Jex",
+  "spectra_sha256": "d66dafddac6006cd9c7e5f7d87208519bdb499c2d59db6aabf1ac91620d718e3",
+  "timing": {
+    "affinity": [
+      12
+    ],
+    "controlled": false,
+    "cpu": "AMD Ryzen 9 9950X3D 16-Core Processor",
+    "fresh": [
+      {
+        "cpu": 1.954878513,
+        "load": 27.49169921875,
+        "peak_KiB": 259260,
+        "process_wall": 4.720802169060335,
+        "shared": false,
+        "wall": 1.9648084989748895
+      },
+      {
+        "cpu": 0.9780640559999998,
+        "load": 28.25341796875,
+        "peak_KiB": 259260,
+        "process_wall": 3.7824254899751395,
+        "shared": true,
+        "wall": 1.0344231119379401
+      },
+      {
+        "cpu": 1.1648989199999997,
+        "load": 28.25341796875,
+        "peak_KiB": 259260,
+        "process_wall": 4.437921100994572,
+        "shared": true,
+        "wall": 1.433082121075131
+      },
+      {
+        "cpu": 0.982723515,
+        "load": 28.9541015625,
+        "peak_KiB": 259260,
+        "process_wall": 4.640132267028093,
+        "shared": false,
+        "wall": 1.0302036989014596
+      },
+      {
+        "cpu": 1.104627933,
+        "load": 29.9990234375,
+        "peak_KiB": 259260,
+        "process_wall": 3.976772945956327,
+        "shared": false,
+        "wall": 1.1778592319460586
+      },
+      {
+        "cpu": 1.004737385,
+        "load": 30.64013671875,
+        "peak_KiB": 259260,
+        "process_wall": 3.9337619410362095,
+        "shared": true,
+        "wall": 1.0184207210550085
+      },
+      {
+        "cpu": 1.4211707770000002,
+        "load": 31.63037109375,
+        "peak_KiB": 259260,
+        "process_wall": 5.957490027998574,
+        "shared": true,
+        "wall": 2.1987503489945084
+      },
+      {
+        "cpu": 1.5844953240000001,
+        "load": 32.060546875,
+        "peak_KiB": 259260,
+        "process_wall": 6.204032648005523,
+        "shared": false,
+        "wall": 1.6483461289899424
+      }
+    ],
+    "machine": "x86_64",
+    "metrics": "654ceae29fd4de4fa35d63d3b898644c4f997e626a865aa32b9ce094f8ec8010",
+    "numpy": "2.2.6",
+    "python": "3.10.21",
+    "spectra": "d66dafddac6006cd9c7e5f7d87208519bdb499c2d59db6aabf1ac91620d718e3",
+    "start_load": 27.09912109375,
+    "startup_inclusive_ratio": 1.078962741212912,
+    "warm": [
+      {
+        "cpu": 0.5122917610000002,
+        "load": 32.37646484375,
+        "peak_KiB": 261052,
+        "shared": false,
+        "wall": 0.5315355289494619
+      },
+      {
+        "cpu": 0.1700641280000008,
+        "load": 32.37646484375,
+        "peak_KiB": 261052,
+        "shared": true,
+        "wall": 0.17070623801555485
+      },
+      {
+        "cpu": 0.1894466640000001,
+        "load": 32.37646484375,
+        "peak_KiB": 261052,
+        "shared": true,
+        "wall": 0.20237220998387784
+      },
+      {
+        "cpu": 0.6201976280000006,
+        "load": 32.37646484375,
+        "peak_KiB": 261052,
+        "shared": false,
+        "wall": 0.7385453779716045
+      },
+      {
+        "cpu": 0.5244405749999999,
+        "load": 32.37646484375,
+        "peak_KiB": 261052,
+        "shared": false,
+        "wall": 0.5302169020287693
+      },
+      {
+        "cpu": 0.18638578200000033,
+        "load": 32.37646484375,
+        "peak_KiB": 261052,
+        "shared": true,
+        "wall": 0.18639080901630223
+      },
+      {
+        "cpu": 0.24464751099999926,
+        "load": 32.37646484375,
+        "peak_KiB": 261052,
+        "shared": true,
+        "wall": 0.26774925796780735
+      },
+      {
+        "cpu": 0.5865216039999996,
+        "load": 32.37646484375,
+        "peak_KiB": 261052,
+        "shared": false,
+        "wall": 0.6051005889894441
+      },
+      {
+        "cpu": 0.5277504349999997,
+        "load": 32.37646484375,
+        "peak_KiB": 261052,
+        "shared": false,
+        "wall": 0.5526955890236422
+      },
+      {
+        "cpu": 0.26489754199999993,
+        "load": 32.8271484375,
+        "peak_KiB": 261052,
+        "shared": true,
+        "wall": 0.6657510900404304
+      },
+      {
+        "cpu": 0.23729423600000032,
+        "load": 32.8271484375,
+        "peak_KiB": 261052,
+        "shared": true,
+        "wall": 0.4775811980944127
+      },
+      {
+        "cpu": 0.451467727999999,
+        "load": 32.8271484375,
+        "peak_KiB": 261052,
+        "shared": false,
+        "wall": 0.4934837999753654
+      },
+      {
+        "cpu": 0.8075706049999987,
+        "load": 32.8271484375,
+        "peak_KiB": 261052,
+        "shared": false,
+        "wall": 0.8235996529692784
+      },
+      {
+        "cpu": 0.2711234359999999,
+        "load": 32.8271484375,
+        "peak_KiB": 261052,
+        "shared": true,
+        "wall": 0.27229275193531066
+      },
+      {
+        "cpu": 0.18753141800000073,
+        "load": 32.8271484375,
+        "peak_KiB": 261052,
+        "shared": true,
+        "wall": 0.1881263400427997
+      },
+      {
+        "cpu": 0.5015955230000007,
+        "load": 32.8271484375,
+        "peak_KiB": 261052,
+        "shared": false,
+        "wall": 0.5060451650060713
+      }
+    ],
+    "warm_ratio": 1.9667963040421979
+  }
+}

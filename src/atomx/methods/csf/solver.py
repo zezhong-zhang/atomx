@@ -361,6 +361,10 @@ class VariationalCSFSolver:
     initializer_kinetic_balance = False
     method_name = "MCDHF"
 
+    def _make_df_initializer(self, **options) -> DFSolver:
+        """Construct this sweep's shared B-spline field, including frozen protocols."""
+        return DFSolver(**options)
+
     def _solve_shooting_state(self, *, max_iter, tolerance):
         from atomx.methods.csf.grid_solver import solve_variational_shooting
         return solve_variational_shooting(self, max_iter=32 * max_iter, tolerance=tolerance)
@@ -1078,7 +1082,7 @@ class VariationalCSFSolver:
                 virtual_orbital_keys = {key for key in self.orbital_basis
                                         if reference_occupations.get(key, 0.0) == 0.0}
 
-            dhf = DFSolver(
+            dhf = self._make_df_initializer(
                 Z=self.Z, subshells=avg_subshells,
                 ns=self.ns, ks=self.ks,
                 kinetic_balance=self.initializer_kinetic_balance,

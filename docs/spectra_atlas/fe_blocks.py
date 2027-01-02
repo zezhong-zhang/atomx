@@ -10,6 +10,8 @@ BASE = "41169789038e397cc66bf84aa29cef04f7f3e564"
 ORDER = ("orbital", "pair", "pair", "orbital")
 PAIR = "physics/csf/paired_angular.py"
 FILE = Path(__file__).resolve()
+# Both sides are historical. A current checkout cannot authenticate either arm.
+PAIR_DIGEST = "46d3f3511b51feab1ddcd0ad1ce79beff478ad714882af745fa51609dd0f0807"
 
 
 def source(folder, *, legacy=False):
@@ -23,12 +25,20 @@ def source(folder, *, legacy=False):
     return result
 
 
+def check_roots(before, pair):
+    roots = {"orbital": before.resolve(), "pair": pair.resolve()}
+    for name, expected in (("orbital", bench.ORBITAL_DIGEST), ("pair", PAIR_DIGEST)):
+        if bench.digest(source(roots[name] / "atomx")) != expected:
+            raise ValueError(f"wrong {name} source for historical replay")
+    return roots
+
+
 def series(data):
     if (
         data["base"] != BASE
         or tuple(q["engine"] for q in data["runs"]) != ORDER
         or bench.digest(data["sources"]["orbital"]) != bench.ORBITAL_DIGEST
-        or data["sources"]["pair"] != source(FILE.parents[2] / "src/atomx")
+        or bench.digest(data["sources"]["pair"]) != PAIR_DIGEST
         or PAIR not in data["sources"]["pair"]
     ):
         raise ValueError("Fe source or protocol")
@@ -68,11 +78,14 @@ def main():
     p.add_argument("file", nargs="?", type=Path)
     p.add_argument("--worker", choices=set(ORDER))
     p.add_argument("--before", type=Path)
+    p.add_argument("--pair-root", type=Path)
     p.add_argument("--doubles", action="store_true")
     p.add_argument("--diagnostic", action="store_true")
     p.add_argument("--combine", nargs=2, type=Path)
     p.add_argument("--repeats", nargs=2, type=Path)
     a = p.parse_args()
+    if bool(a.before) != bool(a.pair_root):
+        p.error("--before and --pair-root must identify both historical src trees")
     if a.repeats and not a.combine:
         p.error("--repeats requires --combine")
     if a.worker:
@@ -90,7 +103,7 @@ def main():
             d["repeats"] = [json.loads(f.read_bytes()) for f in a.repeats]
         d["report"] = summary(d)
     elif a.before:
-        roots = dict(orbital=a.before.resolve(), pair=FILE.parents[2] / "src")
+        roots = check_roots(a.before, a.pair_root)
         d = bench.measure(roots, BASE, ORDER, source, a.diagnostic, a.doubles, FILE)
         series(d)
     else:

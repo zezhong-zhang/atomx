@@ -34,6 +34,7 @@ import dataclasses
 import functools
 import itertools
 import math
+import operator
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -42,7 +43,7 @@ import scipy.sparse.linalg as spla
 
 from atomx.angular.wigner import wigner_3j
 from atomx.embedding.abacus_cf import cubic_to_spherical_5
-from atomx.embedding.core_spectra import NC, core_index
+from atomx.embedding.core_spectra import NC, _energy_axis, _readonly, core_index
 from atomx.embedding.ed_dmft import (
     ND,
     NS,
@@ -579,9 +580,9 @@ def ras_states_ph(n_d0: int, n_core: int, max_excitations: int, n_hole_shells: i
 
 
 @functools.lru_cache(maxsize=64)
-def _dd_table(F0: float, F2: float, F4: float) -> dict:
-    """d-d interaction table on the 2^10 d configurations, cached (it costs ~0.3 s to build)."""
-    return interaction_table(coulomb_cubic({"F0": F0, "F2": F2, "F4": F4}))
+def _dd_table(F0: float, F2: float, F4: float, columns: tuple[int, ...] | None = None) -> dict:
+    """Cache by Slater integrals and exact ordered d input masks, independent of bath bits."""
+    return interaction_table(coulomb_cubic({"F0": F0, "F2": F2, "F4": F4}), columns=columns)
 
 
 def build_block(states: list[int], par: BlockParameters, *, fast: bool = True,
@@ -630,10 +631,11 @@ def build_block_fast(states, par: BlockParameters, *, one_body: np.ndarray | Non
                 continue
             S2, sg, ok = bs.apply_ops(S, [(j, False), (i, True)])
             add(S2[ok], v * sg[ok], src[ok])
-    table = _dd_table(par.F0dd, par.F2dd, par.F4dd)
     dmask = np.uint64((1 << ND) - 1)
     dval = (S[:, 0] & dmask).astype(np.int64)
-    for u in np.unique(dval):
+    columns = tuple(map(int, np.unique(dval)))
+    table = _dd_table(par.F0dd, par.F2dd, par.F4dd, columns)
+    for u in columns:
         sel = src[dval == u]
         base = S[sel].copy()
         base[:, 0] &= ~dmask
@@ -773,45 +775,200 @@ class L23Result:
     sum_rule: float                 # sum_q <g|T_q^+ T_q|g> (thermal average)
 
 
+@dataclass(frozen=True, eq=False)
+class PreparedL23:
+    """One isotropic cluster, including the thermal ensemble and both RAS sectors.
+
+    Use prepare_l23 or prepare_l23_blocks. The electronic state is fixed at
+    preparation. A changed Hamiltonian, basis, dipole or temperature requires
+    a new preparation. The incident grid, widths and loss grid may change.
+    """
+
+    _st_i: tuple[int, ...] = field(repr=False)
+    _st_f: tuple[int, ...] = field(repr=False)
+    _Hi: sp.csr_matrix = field(repr=False)
+    _Hf: sp.csr_matrix = field(repr=False)
+    _Ei: np.ndarray = field(repr=False)
+    _Vi: np.ndarray = field(repr=False)
+    ground_weights: np.ndarray
+    temperature_K: float
+    n_ground: int
+    boltzmann_cut: float
+    initial_solver: str
+    _last_xas: tuple = field(default=(), init=False, repr=False)
+
+    @property
+    def dims(self) -> tuple[int, int]:
+        return len(self._st_i), len(self._st_f)
+
+    @property
+    def ground_energies_eV(self) -> np.ndarray:
+        return self._Ei[:len(self.ground_weights)]
+
+    @functools.cached_property
+    def _incoming(self):
+        """Signed absorption vectors, one per populated initial state and q."""
+        return tuple(tuple(_readonly(apply_dipole(self._Vi[:, g], self._st_i, self._st_f, q))
+                           for q in (-1, 0, 1)) for g in range(len(self.ground_weights)))
+
+    @functools.cached_property
+    def _core_eigenpairs(self):
+        # Only needed for RIXS with scalar broadening and a dense core block.
+        e, v = np.linalg.eigh(self._Hf.toarray())
+        return _readonly(e), _readonly(v)
+
+    def _xas_coefficients(self, steps, *, max_bytes=8 * 1024**2):
+        """Keep one order per preparation, independent of photon axes and widths."""
+        cached = self._last_xas
+        if cached and cached[0] == steps:
+            return cached[1]
+        # Budget for two FP64 arrays per direction and a separate channel cap.
+        # An oversized request still runs in full, streaming one initial state.
+        channels = 3 * len(self.ground_weights)
+        if channels > 4096 or 16 * channels * min(steps, self.dims[1]) > max_bytes:
+            return (tuple(lanczos_coefficients(self._Hf, t, steps) for t in incoming)
+                    for incoming in self._incoming)
+
+        def reduce_channel(t):
+            a, b, norm = lanczos_coefficients(self._Hf, t, steps)
+            return _readonly(a), _readonly(b), norm
+
+        table = tuple(tuple(reduce_channel(t) for t in incoming) for incoming in self._incoming)
+        # Publish as one immutable pair. Concurrent callers may do duplicate
+        # work but cannot observe a key and coefficients from different orders.
+        object.__setattr__(self, "_last_xas", (steps, table))
+        return table
+
+    def l23_spectrum(self, *, omega_eV: np.ndarray, gamma_l3_eV: float, gamma_l2_eV: float,
+                     l3_l2_split_eV: float, n_lanczos: int = 400) -> L23Result:
+        """Isotropic L-edge absorption using the prepared ensemble. Widths are FWHM."""
+        return _absorption(self, omega_eV, gamma_l3_eV, gamma_l2_eV, l3_l2_split_eV, n_lanczos)
+
+    def rixs_map(self, *, omega_in_eV: np.ndarray, loss_eV: np.ndarray, gamma_core_eV: float,
+                 loss_fwhm_eV: float = 0.1, n_final: int = 200) -> RIXSResult:
+        """Direct RIXS on the first n_final valence eigenstates. Requires dense preparation."""
+        return _rixs_map(self, omega_in_eV, loss_eV, gamma_core_eV, loss_fwhm_eV, n_final)
+
+    def rixs_lanczos(self, *, omega_in_eV: np.ndarray, loss_eV: np.ndarray, gamma_core_eV,
+                     loss_fwhm_eV: float = 0.1, m_lanczos: int = 300, workers: int | None = None) -> RIXSResult:
+        """Final-state spectral measures with scalar or matrix core FWHM."""
+        return _rixs_lanczos(self, omega_in_eV, loss_eV, gamma_core_eV, loss_fwhm_eV, m_lanczos, workers)
+
+
+def prepare_l23(n_d: int, initial: BlockParameters, final: BlockParameters, *,
+                with_ligands: bool | int = False, max_ligand_holes: int = 2,
+                temperature_K: float = 300.0, n_ground: int = 24, boltzmann_cut: float = 1e-3,
+                initial_solver: str = "auto") -> PreparedL23:
+    """Prepare a reusable L-edge XAS and RIXS calculation on a ligand-hole RAS."""
+    st_i = ras_states(n_d, 6, max_ligand_holes, with_ligands)
+    st_f = ras_states(n_d, 5, max_ligand_holes, with_ligands)
+    return prepare_l23_blocks(st_i, st_f, initial, final, temperature_K=temperature_K,
+                              n_ground=n_ground, boltzmann_cut=boltzmann_cut, initial_solver=initial_solver)
+
+
+def prepare_l23_blocks(st_i, st_f, initial: BlockParameters, final: BlockParameters, *,
+                       temperature_K: float = 300.0, n_ground: int = 24, boltzmann_cut: float = 1e-3,
+                       initial_solver: str = "auto") -> PreparedL23:
+    """Prepare fixed-N sectors supplied in increasing bit-mask order.
+
+    Auto diagonalizes the full initial block up to dimension 400. Above that
+    it uses the lowest n_ground roots of the sparse matrix with a guard root.
+    Boltzmann populations are normalized on the solved spectrum (excluding
+    the guard), capped by n_ground and cut, then renormalized. The sparse
+    ensemble is truncated and needs a separate n_ground convergence check.
+    """
+    if initial_solver not in ("auto", "dense", "sparse"):
+        raise ValueError("initial_solver must be auto, dense or sparse")
+    if not np.isfinite(temperature_K) or temperature_K < 0:
+        raise ValueError("temperature_K must be finite and nonnegative")
+    if not 0 <= boltzmann_cut < 1:
+        raise ValueError("boltzmann_cut must be in [0, 1)")
+    if not isinstance(n_ground, (int, np.integer)) or isinstance(n_ground, bool) or n_ground < 1:
+        raise ValueError("n_ground must be a positive integer")
+    st_i, st_f = tuple(map(operator.index, st_i)), tuple(map(operator.index, st_f))
+    if not st_i or not st_f:
+        raise ValueError("both p6 and p5 sectors must be nonempty")
+    n_elec = st_i[0].bit_count()
+    for states, nc in ((st_i, 6), (st_f, 5)):
+        previous = -1
+        for mask in states:
+            if (mask <= previous or mask.bit_count() != n_elec
+                    or ((mask >> NS) & ((1 << NC) - 1)).bit_count() != nc):
+                raise ValueError("expected sorted unique p6 and p5 sectors with fixed electron count")
+            previous = mask
+    if initial_solver == "auto":
+        initial_solver = "dense" if len(st_i) <= 400 else "sparse"
+    if initial_solver == "sparse" and n_ground + 1 >= len(st_i) - 1:
+        raise ValueError("sparse initial solve requires n_ground + 2 < dimension, or select dense")
+    Hi = build_block(st_i, initial)
+    Hf = build_block(st_f, final)
+    if initial_solver == "dense":
+        e, v = np.linalg.eigh(Hi.toarray())
+        sampled = len(e)
+    else:
+        # Complex ARPACK can return nonorthogonal vectors inside a multiplet.
+        # Recover an orthonormal frame without discarding any computed direction.
+        rng = np.random.default_rng(0)
+        start = rng.standard_normal(len(st_i)) + 1j * rng.standard_normal(len(st_i))
+        _, v = spla.eigsh(Hi, k=n_ground + 1, which="SA", v0=start, tol=0)
+        q, _ = np.linalg.qr(v)
+        e, rotation = np.linalg.eigh(q.conj().T @ (Hi @ q))
+        v = q @ rotation
+        sampled = n_ground
+    gaps = e[:sampled] - e[0]
+    w = np.exp(-gaps / (KB_EV * temperature_K)) if temperature_K else (gaps < 1e-8).astype(float)
+    w /= w.sum()
+    count = np.count_nonzero(w[:n_ground] > boltzmann_cut)
+    if not count:
+        raise ValueError("boltzmann_cut removed the entire ensemble")
+    if count < len(e) and e[count] - e[count - 1] < 1e-8:
+        raise ValueError("thermal selection splits a degenerate multiplet, increase n_ground or reduce boltzmann_cut")
+    weights = w[:count] / w[:count].sum()
+    for h in (Hi, Hf):
+        h.data = _readonly(h.data)
+        h.indices = _readonly(h.indices)
+        h.indptr = _readonly(h.indptr)
+    return PreparedL23(st_i, st_f, Hi, Hf, _readonly(e[:sampled]), _readonly(v[:, :sampled]),
+                       _readonly(weights), float(temperature_K), int(n_ground), float(boltzmann_cut), initial_solver)
+
+
 def l23_spectrum(n_d: int, initial: BlockParameters, final: BlockParameters, *,
                  with_ligands: bool = False, max_ligand_holes: int = 2,
                  omega_eV: np.ndarray, gamma_l3_eV: float, gamma_l2_eV: float, l3_l2_split_eV: float,
                  temperature_K: float = 300.0, n_ground: int = 24, n_lanczos: int = 400,
                  boltzmann_cut: float = 1e-3) -> L23Result:
-    """Isotropic L2,3 absorption: thermal average over initial states, sum over dipole q.
+    """Isotropic absorption with separate L3 and L2 FWHM below and above the split.
 
-    Lorentzian FWHM gamma_l3 below ``l3_l2_split_eV`` (relative omega) and gamma_l2 above
-    (Coster-Kronig broadened L2), applied via the continued fraction's complex energy.
+    This standalone entry retains the historical full dense ensemble for small
+    blocks. Use prepare_l23 to apply the same n_ground cap to both spectra.
     """
     st_i = ras_states(n_d, 6, max_ligand_holes, with_ligands)
     st_f = ras_states(n_d, 5, max_ligand_holes, with_ligands)
-    Hi = build_block(st_i, initial)
-    Hf = build_block(st_f, final)
-    k = min(n_ground, Hi.shape[0] - 2)
-    if Hi.shape[0] <= 400:
-        Eg, Vg = np.linalg.eigh(Hi.toarray())
-    else:
-        Eg, Vg = spla.eigsh(Hi, k=k, which="SA")
-        o = np.argsort(Eg)
-        Eg, Vg = Eg[o], Vg[:, o]
-    beta = 1.0 / (KB_EV * max(temperature_K, 1e-6))
-    w = np.exp(-(Eg - Eg[0]) * beta)
-    keep = w / w.sum() > boltzmann_cut
-    Eg, Vg, w = Eg[keep], Vg[:, keep], w[keep] / w[keep].sum()
+    prepared = prepare_l23_blocks(st_i, st_f, initial, final, temperature_K=temperature_K,
+                                  n_ground=len(st_i) if len(st_i) <= 400 else n_ground,
+                                  boltzmann_cut=boltzmann_cut)
+    return prepared.l23_spectrum(omega_eV=omega_eV, gamma_l3_eV=gamma_l3_eV, gamma_l2_eV=gamma_l2_eV,
+                                 l3_l2_split_eV=l3_l2_split_eV, n_lanczos=n_lanczos)
+
+
+def _absorption(p, omega_eV, gamma_l3_eV, gamma_l2_eV, l3_l2_split_eV, n_lanczos):
+    omega_eV = _energy_axis(omega_eV, gamma_l3_eV)
+    _energy_axis(omega_eV, gamma_l2_eV)
+    if not isinstance(n_lanczos, (int, np.integer)) or n_lanczos <= 0:
+        raise ValueError("n_lanczos must be a positive integer")
+    Eg, w = p.ground_energies_eV, p.ground_weights
     gam = np.where(omega_eV < l3_l2_split_eV, gamma_l3_eV, gamma_l2_eV)
     spec = np.zeros_like(omega_eV, dtype=float)
     srule = 0.0
-    for e0, vec, wt in zip(Eg, Vg.T, w, strict=True):
-        for q in (-1, 0, 1):
-            t = apply_dipole(vec, st_i, st_f, q)
-            a, b, nrm = lanczos_coefficients(Hf, t, n_lanczos)
+    for e0, channels, wt in zip(Eg, p._xas_coefficients(int(n_lanczos)), w, strict=True):
+        for a, b, nrm in channels:
             srule += wt * nrm
             if nrm == 0:
                 continue
             z = omega_eV + e0 + 0.5j * gam
             spec += wt * (-continued_fraction(z, a, b, nrm).imag / math.pi)
     return L23Result(omega_eV=omega_eV, spectrum=spec, ground_energies_eV=Eg, ground_weights=w,
-                     dims=(len(st_i), len(st_f)), sum_rule=srule)
+                     dims=p.dims, sum_rule=srule)
 
 
 def block_from_integrals(ci: ConfigIntegrals, h_d: np.ndarray, *, kappa: float = 1.0, kappa_pd: float | None = None,
@@ -994,8 +1151,13 @@ class RIXSResult:
     omega_in_eV: np.ndarray       # incident energy relative to E_g (same scale as L23Result.omega_eV)
     loss_eV: np.ndarray
     map: np.ndarray               # (n_in, n_loss)
-    final_energies_eV: np.ndarray  # E_f - E_g of the low-lying valence final states
-    final_weights: np.ndarray     # (n_in, n_final) stick intensities
+    final_energies_eV: np.ndarray  # sorted signed losses E_f - E_g (or Ritz poles)
+    final_weights: np.ndarray      # (n_in, n_poles) direct, (1, n_poles) Lanczos at first incident energy
+
+
+def _loss_kernel(loss_eV, poles, sigma):
+    dx = (loss_eV[:, None] - poles[None, :]) / sigma
+    return np.exp(-0.5 * dx**2) / (sigma * math.sqrt(2 * math.pi))
 
 
 def rixs_map(n_d: int, initial: BlockParameters, final: BlockParameters, *, omega_in_eV: np.ndarray,
@@ -1008,43 +1170,54 @@ def rixs_map(n_d: int, initial: BlockParameters, final: BlockParameters, *, omeg
     G(w) = (w + E_g - H_core + i Gamma/2)^-1, Gamma = core-hole FWHM.  The incoherent sum over
     q_in and q_out is the isotropic (powder, polarisation-averaged) approximation.
     """
-    st_i = ras_states(n_d, 6, max_ligand_holes, with_ligands)
-    st_f = ras_states(n_d, 5, max_ligand_holes, with_ligands)
-    Hi = build_block(st_i, initial).toarray()
-    Hf = build_block(st_f, final)
-    Ei, Vi = np.linalg.eigh(Hi)
-    beta = 1.0 / (KB_EV * max(temperature_K, 1e-6))
-    w = np.exp(-(Ei - Ei[0]) * beta)
-    w /= w.sum()
-    g_idx = [k for k in range(min(n_ground, len(Ei))) if w[k] > boltzmann_cut]
-    w_g = w[g_idx] / w[g_idx].sum()
-    nf = min(n_final, len(Ei))
-    Ef_val, Vf_val = Ei[:nf], Vi[:, :nf]
+    prepared = prepare_l23(n_d, initial, final, with_ligands=with_ligands, max_ligand_holes=max_ligand_holes,
+                           temperature_K=temperature_K, n_ground=n_ground, boltzmann_cut=boltzmann_cut,
+                           initial_solver="dense")
+    return prepared.rixs_map(omega_in_eV=omega_in_eV, loss_eV=loss_eV, gamma_core_eV=gamma_core_eV,
+                             loss_fwhm_eV=loss_fwhm_eV, n_final=n_final)
+
+
+def _rixs_map(p, omega_in_eV, loss_eV, gamma_core_eV, loss_fwhm_eV, n_final):
+    if p.initial_solver != "dense":
+        raise ValueError("rixs_map requires dense initial eigenpairs, use rixs_lanczos for sparse preparation")
+    omega_in_eV = _energy_axis(omega_in_eV, gamma_core_eV)
+    loss_eV = _energy_axis(loss_eV, loss_fwhm_eV)
+    if not isinstance(n_final, (int, np.integer)) or n_final <= 0:
+        raise ValueError("n_final must be a positive integer")
+    nf = min(n_final, p.dims[0])
+    if nf < len(p._Ei) and p._Ei[nf] - p._Ei[nf - 1] < 1e-8:
+        raise ValueError("n_final splits a degenerate multiplet")
+    Ef_val, Vf_val = p._Ei[:nf], p._Vi[:, :nf]
+    Hf = p._Hf
     dense = Hf.shape[0] <= 6000
     if dense:
-        En, Vn = np.linalg.eigh(Hf.toarray())
-    sticks = np.zeros((len(omega_in_eV), nf))
-    for gi, wg in zip(g_idx, w_g, strict=True):
-        e0 = Ei[gi]
-        for qi in (-1, 0, 1):
-            t_in = apply_dipole(Vi[:, gi], st_i, st_f, qi)
+        En, Vn = p._core_eigenpairs
+    # Exactly equal initial energies share poles. Distinct initial energies must
+    # remain separate even when their splitting is smaller than the resolution.
+    origins, groups = np.unique(p.ground_energies_eV, return_inverse=True)
+    sticks = np.zeros((len(omega_in_eV), len(origins), nf))
+    for group, incoming, wg in zip(groups, p._incoming, p.ground_weights, strict=True):
+        for t_in in incoming:
             if dense:
                 c_in = Vn.conj().T @ t_in
             for a, om in enumerate(omega_in_eV):
-                z = om + e0 + 0.5j * gamma_core_eV
+                z = om + origins[group] + 0.5j * gamma_core_eV
                 if dense:
                     psi = Vn @ (c_in / (z - En))
                 else:
                     A = (z * sp.identity(Hf.shape[0], format="csr") - Hf).tocsc()
                     psi = spla.spsolve(A, t_in)
                 for qo in (-1, 0, 1):
-                    amp = Vf_val.conj().T @ apply_dipole_dagger(psi, st_f, st_i, qo)
-                    sticks[a] += wg * np.abs(amp) ** 2
-    e_loss = Ef_val - Ei[g_idx[0]]
+                    amp = Vf_val.conj().T @ apply_dipole_dagger(psi, p._st_f, p._st_i, qo)
+                    sticks[a, group] += wg * np.abs(amp) ** 2
+    e_loss = Ef_val[None, :] - origins[:, None]
     sig = loss_fwhm_eV / 2.3548200450309493
-    kern = np.exp(-0.5 * ((loss_eV[:, None] - e_loss[None, :]) / sig) ** 2) / (sig * math.sqrt(2 * math.pi))
-    return RIXSResult(omega_in_eV=np.asarray(omega_in_eV), loss_eV=np.asarray(loss_eV), map=sticks @ kern.T,
-                      final_energies_eV=e_loss, final_weights=sticks)
+    out = np.zeros((len(omega_in_eV), len(loss_eV)))
+    for group, poles in enumerate(e_loss):
+        out += sticks[:, group] @ _loss_kernel(loss_eV, poles, sig).T
+    order = np.argsort(e_loss.ravel(), kind="stable")
+    return RIXSResult(omega_in_eV, loss_eV, out, e_loss.ravel()[order],
+                      sticks.reshape(len(omega_in_eV), -1)[:, order])
 
 
 def rixs_lanczos(st_i, st_f, initial: BlockParameters, final: BlockParameters, *, omega_in_eV: np.ndarray,
@@ -1054,49 +1227,71 @@ def rixs_lanczos(st_i, st_f, initial: BlockParameters, final: BlockParameters, *
     blocks (bath chains): ground states by sparse eigsh, intermediate block dense (it is small:
     one 2p hole), and the loss spectrum of every (g, q_in, q_out, w_in) channel as the Lanczos
     continued fraction of the final-state Hamiltonian H_i started from T_qout^+ G(w_in) T_qin |g>.
-    No final-state eigenvectors are formed.  gamma_core_eV: scalar FWHM or a matrix Gamma on the
-    st_f block (level-resolved Auger widths, added as -i Gamma/2).  Channels run in a thread pool
+    Small blocks reuse the full initial eigensystem. gamma_core_eV: positive scalar FWHM or Hermitian
+    positive semidefinite matrix on st_f (Auger widths, added as -i Gamma/2). Channels run in a thread pool
     (sparse mat-vec and small dense LAPACK release the GIL).
     Returns RIXSResult with map (len(omega_in), len(loss)); final_energies/weights from the
     Lanczos poles (Ritz values) of the first incident energy."""
+    st_i = tuple(st_i)
+    prepared = prepare_l23_blocks(st_i, st_f, initial, final, temperature_K=temperature_K,
+                                  n_ground=n_ground, boltzmann_cut=boltzmann_cut,
+                                  initial_solver="dense" if len(st_i) <= 2000 else "sparse")
+    return prepared.rixs_lanczos(omega_in_eV=omega_in_eV, loss_eV=loss_eV, gamma_core_eV=gamma_core_eV,
+                                 loss_fwhm_eV=loss_fwhm_eV, m_lanczos=m_lanczos, workers=workers)
+
+
+def _rixs_lanczos(p, omega_in_eV, loss_eV, gamma_core_eV, loss_fwhm_eV, m_lanczos, workers):
     import concurrent.futures as cf
     import os
 
     from threadpoolctl import threadpool_limits
 
-    st_i, st_f = list(st_i), list(st_f)
-    Hi = build_block(st_i, initial)
-    Hf = build_block(st_f, final).toarray()
+    loss_eV = _energy_axis(loss_eV, loss_fwhm_eV)
+    if workers is not None and (not isinstance(workers, (int, np.integer)) or workers < 1):
+        raise ValueError("workers must be a positive integer")
+    if not isinstance(m_lanczos, (int, np.integer)) or m_lanczos <= 0:
+        raise ValueError("m_lanczos must be a positive integer")
     if np.ndim(gamma_core_eV) == 0:
-        Heff = Hf - 0.5j * float(gamma_core_eV) * np.eye(len(st_f))
+        omega_in_eV = _energy_axis(omega_in_eV, gamma_core_eV)
+        energies, Rn = p._core_eigenpairs
+        En, Ln = energies - 0.5j * gamma_core_eV, Rn.conj().T
     else:
-        Heff = Hf - 0.5j * np.asarray(gamma_core_eV)
-    En, Rn = np.linalg.eig(Heff)                     # non-Hermitian: right eigenvectors
-    Ln = np.linalg.inv(Rn)
-    k = min(n_ground, Hi.shape[0] - 2)
-    Ei, Vi = spla.eigsh(Hi, k=k, which="SA", tol=1e-10) if Hi.shape[0] > 2000 else np.linalg.eigh(Hi.toarray())
-    o = np.argsort(Ei)
-    Ei, Vi = Ei[o][:k], Vi[:, o][:, :k]
-    w = np.exp(-(Ei - Ei[0]) / (KB_EV * max(temperature_K, 1e-6)))
-    w /= w.sum()
-    g_idx = [i for i in range(len(Ei)) if w[i] > boltzmann_cut]
-    w_g = w[g_idx] / w[g_idx].sum()
+        omega_in_eV = _energy_axis(omega_in_eV, loss_fwhm_eV)
+        gamma = np.asarray(gamma_core_eV, dtype=complex)
+        if gamma.shape != p._Hf.shape or not np.isfinite(gamma).all():
+            raise ValueError("expected a finite core FWHM matrix matching the p5 sector")
+        # Auger closure is a sum of A† A terms. Test the whole operator, allowing
+        # only scale-dependent roundoff at a null mode. Never clip eigenvalues.
+        tol = 8 * np.finfo(float).eps * len(gamma) * np.max(np.abs(gamma))
+        if np.max(np.abs(gamma - gamma.conj().T)) > tol:
+            raise ValueError("core FWHM matrix must be Hermitian")
+        if np.linalg.eigvalsh(gamma)[0] < -tol:
+            raise ValueError("core FWHM matrix must be positive semidefinite")
+        Heff = p._Hf.toarray() - 0.5j * gamma
+        En, Rn = np.linalg.eig(Heff)                     # non-Hermitian: right eigenvectors
+        real_poles = En.real[En.imag == 0]
+        if real_poles.size and any(np.isin(omega_in_eV + e, real_poles).any() for e in p.ground_energies_eV):
+            raise ValueError("incident energy meets a zero-width core pole")
+        Ln = np.linalg.inv(Rn)
     sig = loss_fwhm_eV / 2.3548200450309493
-    jobs = [(gi, wg, qi, qo, a) for gi, wg in zip(g_idx, w_g, strict=True) for qi in (-1, 0, 1)
-            for qo in (-1, 0, 1) for a in range(len(omega_in_eV))]
-    t_in = {(gi, qi): Ln @ apply_dipole(Vi[:, gi], st_i, st_f, qi) for gi in g_idx for qi in (-1, 0, 1)}
+    jobs = ((gi, wg, qi, qo, a) for gi, wg in enumerate(p.ground_weights) for qi in range(3)
+            for qo in (-1, 0, 1) for a in range(len(omega_in_eV)))
+    t_in = [[Ln @ t for t in incoming] for incoming in p._incoming]
     out = np.zeros((len(omega_in_eV), len(loss_eV)))
     first = []
 
     def one(job):
         gi, wg, qi, qo, a = job
-        z = omega_in_eV[a] + Ei[gi]
-        psi = Rn @ (t_in[(gi, qi)] / (z - En))
-        phi = apply_dipole_dagger(psi, st_f, st_i, qo)
-        e, r = _lanczos_complex_start(Hi, phi, m_lanczos)
-        lo = e - Ei[g_idx[0]]
-        spec = wg * (r[None, :] * np.exp(-0.5 * ((loss_eV[:, None] - lo[None, :]) / sig) ** 2)).sum(1) / (
-            sig * math.sqrt(2 * math.pi))
+        eg = p.ground_energies_eV[gi]
+        z = omega_in_eV[a] + eg
+        psi = Rn @ (t_in[gi][qi] / (z - En))
+        phi = apply_dipole_dagger(psi, p._st_f, p._st_i, qo)
+        if p.initial_solver == "dense":
+            e, r = p._Ei, np.abs(p._Vi.conj().T @ phi) ** 2
+        else:
+            e, r = _lanczos_complex_start(p._Hi, phi, m_lanczos)
+        lo = e - eg
+        spec = wg * (_loss_kernel(loss_eV, lo, sig) @ r)
         return a, spec, (lo, wg * r) if a == 0 else None
 
     workers = workers or min(16, os.cpu_count() or 1)
@@ -1114,14 +1309,11 @@ def rixs_lanczos(st_i, st_f, initial: BlockParameters, final: BlockParameters, *
 
 def _lanczos_complex_start(H, phi, m):
     """Ritz values and weights |<phi|n>|^2 of a Hermitian real-symmetric-or-complex H from a complex
-    start vector (fully reorthogonalised Lanczos); exact eigendecomposition for small H."""
+    start vector (fully reorthogonalised Lanczos)."""
     n = H.shape[0]
     nrm2 = float(np.vdot(phi, phi).real)
-    if nrm2 < 1e-30:
+    if nrm2 == 0:
         return np.zeros(0), np.zeros(0)
-    if n <= 1500:
-        e, v = np.linalg.eigh(H.toarray())
-        return e, np.abs(v.conj().T @ phi) ** 2
     m = min(m, n)
     Q = np.zeros((n, m), complex)
     a, b = np.zeros(m), np.zeros(m)

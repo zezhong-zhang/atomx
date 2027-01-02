@@ -44,7 +44,7 @@ A 是 `41169789`，B 是上述电子对分解。沿用[同一仪表与独立原�
 
 ## 重放
 
-归档中两个历史求解器的源码摘要独立锁定，当前实现还记录新增的角分解源文件。每个工作进程都检查实际导入路径的源码。完整时间比取两次 A 的和除以两次 B 的和。只比较同轮内部，不与[原先调整基态算法的计时](fe_fast.md)相乘。
+归档中两个历史求解器的源码摘要独立锁定，B 组还记录角分解源文件。旧命令曾默认取当前树为 B。自[径向场重构](../spectra_strategy/fe_field.md)起，两侧都须显式选用历史版本。每个工作进程都检查实际导入路径的源码。完整时间比取两次 A 的和除以两次 B 的和。只比较同轮内部，不与[原先调整基态算法的计时](fe_fast.md)相乘。
 
 ~~~bash
 export PYTHONPATH=src:. OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMBA_NUM_THREADS=1
@@ -52,10 +52,12 @@ export PYTHONPATH=src:. OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS
 .venv/bin/python -m pytest -q tests/test_fe_blocks.py tests/test_fe_fast.py
 out=$(mktemp -d)
 git archive 41169789 src | tar -x -C "$out"
-taskset -c 10 .venv/bin/python -m docs.spectra_atlas.fe_blocks --before "$out/src" --doubles "$out/d.json"
-taskset -c 10 .venv/bin/python -m docs.spectra_atlas.fe_blocks --before "$out/src" "$out/s.json"
+mkdir "$out/pair"
+git archive 3fd7850b src | tar -x -C "$out/pair"
+taskset -c 10 .venv/bin/python -m docs.spectra_atlas.fe_blocks --before "$out/src" --pair-root "$out/pair/src" --doubles "$out/d.json"
+taskset -c 10 .venv/bin/python -m docs.spectra_atlas.fe_blocks --before "$out/src" --pair-root "$out/pair/src" "$out/s.json"
 for i in 2 3; do
-  taskset -c 10 .venv/bin/python -m docs.spectra_atlas.fe_blocks --before "$out/src" "$out/s$i.json"
+  taskset -c 10 .venv/bin/python -m docs.spectra_atlas.fe_blocks --before "$out/src" --pair-root "$out/pair/src" "$out/s$i.json"
 done
 .venv/bin/python -m docs.spectra_atlas.fe_blocks "$out/all.json" --combine "$out/s.json" "$out/d.json" --repeats "$out/s2.json" "$out/s3.json"
 ~~~

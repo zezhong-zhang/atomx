@@ -4,8 +4,8 @@ One rule for every method (FEFF, OCEAN, atomx):
 
 * the theory is convolved with a Gaussian of FWHM ``instrument_fwhm_eV``
   (beamline resolution; the method's own lifetime broadening is its own);
-* exactly one rigid energy shift per (method, oxide) aligns the L3 maxima --
-  the shift is reported as the absolute-energy error, never hidden;
+* one reported rigid shift maximises Pearson r within the fixed range about
+  the onset estimate. Relative energy axes do not test absolute energies;
 * both curves are normalised to unit area over the comparison window after the
   experiment's 2:1 continuum step has been removed (theory carries no step);
 * metrics: Pearson r and normalised RMS over the window, L2-L3 maximum
@@ -66,7 +66,12 @@ SEARCH_EV = 5.0
 
 
 def score(name: str, E_th, mu_th, *, instrument_fwhm_eV: float = 0.2, channel: str = "PEY") -> dict:
-    Ex, mx, w = experiment(name, channel)
+    return score_scan(name,E_th,mu_th,*experiment(name,channel),
+                      instrument_fwhm_eV=instrument_fwhm_eV)
+
+
+def score_scan(name, E_th, mu_th, Ex, mx, w, *, instrument_fwhm_eV=0.2):
+    """Score against one explicit experiment() tuple, shared across all theories."""
     grid = np.arange(w["lo"], w["hi"], 0.02)
     yx = np.interp(grid, Ex, mx)
     E_th = np.asarray(E_th, float)

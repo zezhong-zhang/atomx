@@ -102,7 +102,7 @@ Lua 及文件读写。这是批量求和与角积分复用的合并收益。
 
 ## 重放
 
-从仓库根目录运行。环境和只读 wheel 的来源见[原始协议](README.md)。
+此处重建历史源码。先用独立目录中的 `3fd7850b`，后来的[有限温度能损](../../spectra_strategy/thermal.md)已改变脚本依赖。环境和只读 wheel 的来源见[原始协议](README.md)。
 [配对程序](paired.py)用系统 `patch` 命令在临时目录中应用
 [逆向补丁](original.patch)，再按原报告逐项核对源码。旧版只在临时目录导入，
 不会修改工作区。配对程序要求本目录保留原始 `spectra.npz`，其哈希在
@@ -113,9 +113,15 @@ Lua 及文件读写。这是批量求和与角积分复用的合并收益。
 export PYTHONPATH=src:. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMBA_NUM_THREADS=1
 export MPLCONFIGDIR="$(mktemp -d)"
 d="$(mktemp -d)"
-taskset -c 17 .venv/bin/python scripts/tier2_rixs.py "$d/new" --edrixs-wheel "$EDRIXS_WHEEL" --lua "$(command -v texlua)"
-taskset -c 27 .venv/bin/python docs/spectra_tier2/rixs/paired.py "$d/paired.json"
-taskset -c 27 .venv/bin/python -m pytest -q tests/test_tier2_rixs{,_batch}.py
+python_abs="$PWD/.venv/bin/python"
+git archive 3fd7850b src scripts docs/spectra_tier2/rixs tests/test_tier2_rixs.py tests/test_tier2_rixs_batch.py | tar -x -C "$d"
+cp docs/spectra_tier2/rixs/spectra.npz "$d/docs/spectra_tier2/rixs/"
+(
+cd "$d" || exit 1
+taskset -c 17 "$python_abs" scripts/tier2_rixs.py "$d/new" --edrixs-wheel "$EDRIXS_WHEEL" --lua "$(command -v texlua)"
+taskset -c 27 "$python_abs" docs/spectra_tier2/rixs/paired.py "$d/paired.json"
+taskset -c 27 "$python_abs" -m pytest -q tests/test_tier2_rixs{,_batch}.py
+)
 ```
 
 [原协议测试](../../../tests/test_tier2_rixs.py)和[批量测试](../../../tests/test_tier2_rixs_batch.py)

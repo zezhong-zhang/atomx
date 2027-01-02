@@ -1,4 +1,4 @@
-"""Closed-core V^N orbital control for frozen Fe XVII, on the pinned SD solver."""
+"""Closed-core V^N controls for Fe XVII. Separate archive replay and live solves."""
 
 from __future__ import annotations
 
@@ -10,12 +10,10 @@ import time
 import warnings
 from dataclasses import replace
 from pathlib import Path
-from unittest.mock import patch
 
 import numpy as np
 from scipy import linalg
 
-from atomx.methods.csf import solver as csf_solver
 from atomx.methods.dirac_fock import DFSolver
 from atomx.numerics.bspline.dirac_assembly import (
     _get_keep_grid,
@@ -206,18 +204,30 @@ def digest(result):
 
 
 def run(name):
-    """Run alone in a fresh process. The temporary DFSolver binding is global."""
+    """Retain the pinned entry point. Historical solves also need the old runner."""
+    kb.verify_solver()
+    return run_live(name)
+
+
+def run_live(name):
+    """Compute with the loaded solver. Never label this as an archived run."""
+    if name not in MODELS:
+        raise ValueError("unknown model")
+    if not hasattr(sd.MCDHFSolver, "_make_df_initializer"):
+        raise RuntimeError("historical solver requires the matching runner from 3fd7850b")
     fixed = name.startswith("fixed_")
     name = name.removeprefix("fixed_")
-    kb.verify_solver()
-    if name not in ("s", "d4"):
-        raise ValueError("unknown model")
     records = []
     saved = []
+
+    class FieldSolver(sd.MCDHFSolver):
+        def _make_df_initializer(self, **options):
+            return ReferenceField(records=records, saved=saved, fixed=fixed, **options)
+
     load = os.getloadavg()[0]
     start = time.perf_counter()
     cpu = time.process_time()
-    solver = sd.MCDHFSolver(
+    solver = FieldSolver(
         Z=26,
         csfs=sd.space(name),
         ns=113,
@@ -229,16 +239,7 @@ def run(name):
         exchange_contraction="orbital",
         max_determinants=3000,
     )
-    with (
-        warnings.catch_warnings(record=True) as caught,
-        patch.object(
-            csf_solver,
-            "DFSolver",
-            lambda **options: ReferenceField(
-                records=records, saved=saved, fixed=fixed, **options
-            ),
-        ),
-    ):
+    with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always", RuntimeWarning)
         r = solver.solve(max_iter=40, scf_tol=1e-5)
     if not (
@@ -472,11 +473,24 @@ def main():
     import argparse
 
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--run", choices=MODELS)
+    p.add_argument("--run", choices=MODELS, help="historical solver and runner only")
+    p.add_argument("--live", choices=MODELS, help="compute with current solver on stdout")
     p.add_argument("--folder", type=Path)
     p.add_argument("--combine", type=Path)
     args = p.parse_args()
-    if args.folder:
+    if args.live:
+        if args.folder or args.run or args.combine:
+            p.error("--live cannot write to the historical run folder")
+        from atomx.methods.csf import solver
+
+        sources = {
+            module.__name__: hashlib.sha256(Path(module.__file__).read_bytes()).hexdigest()
+            for module in (solver, sd, kb)
+        }
+        sources["fe_virtual"] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+        data = dict(live=args.live, sources=sources, result=run_live(args.live))
+        print(json.dumps(data, allow_nan=False, indent=2))
+    elif args.folder:
         if bool(args.run) == bool(args.combine):
             p.error("choose either --run or --combine")
         if args.run:

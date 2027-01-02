@@ -3,6 +3,16 @@
 Methods select the physical problem. Numerical engines solve it. Shared result
 objects carry native radial data, physical identity and convergence evidence.
 
+[The all-element spectroscopy plan](spectra_strategy/IMPLEMENTATION.md) tracks
+migration by physical acceptance tests. Start ionic comparisons with the
+[explicit candidate sets](spectra_strategy/ions.md) or provenance-checked
+[campaign seeds](spectra_strategy/results.md). A configuration cannot identify
+an observed state. Bind a solved level or a statistical population to the
+retained CI operator via [AtomicStateView](ATOMIC_STATE_DESIGN.md).
+The [L-edge cluster](spectra_strategy/thermal.md) shares its electronic
+preparation across absorption and scattering, including the energy reference
+of each populated initial state.
+
 The external FSCC interface source-binds the denominator engine when translating
 raw fixed-point updates into retained-equation bounds. Known legacy numerator
 skips contribute an explicit residual floor. The optional builder patch for

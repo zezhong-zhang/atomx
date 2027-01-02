@@ -1,0 +1,60 @@
+{
+  "archive_before_sha256": "b342ec479ffae964bb054e952e20bb078dc48d9fec5262ed2c907f0a396c378f",
+  "archive_data_unchanged": true,
+  "archive_replay_sha256": "f896b25264ddec2017d9e687dde28f963ff8c67f5687bade14659a87cc3b40fd",
+  "base": "3fd7850b63850c88555f8d92c1ebc3d5dc3ff25f",
+  "changed_atlas_inputs": {
+    "docs/spectra_atlas/fe_blocks.md": {
+      "before": "6dce0ee472b20ae184be11bb38a8f4d85cf16aea86ddedfd7f9fc5f25502fa42",
+      "replay": "b4def2efe48c64701cf23073cd4894728320aa3e33368074296be6f0a5b7a82e"
+    },
+    "docs/spectra_atlas/fe_blocks.py": {
+      "before": "d7d51a340d518703174f22ea02c4c3ce15aeb23f4a81279a4badb06201d49223",
+      "replay": "ffb3e93b46c45ee8359f1e8cd708586baa9ae37e8893d24773defcb71cdfe4c5"
+    },
+    "docs/spectra_atlas/fe_virtual.md": {
+      "before": "4bef73b0b508d30dd612a7de653b2527053aba40231e1504121250de0e95274a",
+      "replay": "5b7c195bd458687d88cf6596b9b4eaeb78f4ebef64f7f73ffeaa74b241b36f3b"
+    },
+    "docs/spectra_atlas/fe_virtual.py": {
+      "before": "687b45c664487890cfcc2ad40bd46a7df3e1c1246440af794be07dda4de0ac8d",
+      "replay": "6d51fb444909502b376badf136ef97fc948d74b960fb0458389a68740e18b2f0"
+    },
+    "src/atomx/methods/csf/solver.py": {
+      "before": "42303c683cad0c5badb1638a82b3f6e8caa1e346dfc926383b437e1d3820181e",
+      "replay": "b1f06ddd56bbfd22af53599eed2154c2db035bbea568dfe31f16648ad503aece"
+    }
+  },
+  "frozen_data_sha256": "cf94906eee9e4c0678a0d518494c24d95b403b62687e452bc6ebea14051e9458",
+  "full_columns_baseline": {
+    "charge_transfer_multiplet.py": "568d7a4d0cb6e19fc2a0e6100b0850588dac7bc7a93210cdaf6f63d6aa1f4b8f",
+    "ed_dmft.py": "c9f9c9fa6e9efab2fc5a0b59768fadad9dde7d2484f1ccc6c8c7f01ae3f16ed8"
+  },
+  "included_source_sha256": {
+    "docs/spectra_atlas/fe_blocks.py": "ffb3e93b46c45ee8359f1e8cd708586baa9ae37e8893d24773defcb71cdfe4c5",
+    "docs/spectra_atlas/fe_virtual.py": "6d51fb444909502b376badf136ef97fc948d74b960fb0458389a68740e18b2f0",
+    "docs/spectra_strategy/check_thermal.py": "cab5fbc662a5d7b2c30c79d9e7f4256b7f6b9f6fd8a7a5453aba404522d87305",
+    "docs/spectra_strategy/ed_validation.py": "131389e2700db685205e640dbc8354fae14346b024b56243b2f5d0f349546343",
+    "docs/spectra_strategy/ion_audit.py": "ced8d9e8bcaed3c092e491f80662a77bf1e406f7c0051988f51ef8421e8fc22a",
+    "scripts/experimental_sources/soft.py": "72c34bae9a4646f2fc0fea30a1642d3670f617edb633088515925b489fa4004c",
+    "scripts/fp_xas_atomx.py": "e1023c230642907f71e56f564facdd49206dc595d6c2c58dbcde87c28d1f54e1",
+    "scripts/fp_xas_experiment_features.py": "8612b98a247b9cd296e96455d56e5bf71cb7b36ebe4be3f252c03645667e998e",
+    "scripts/fp_xas_score.py": "5d679abfe267cb40ca240744dafa16fc631f9fe21ddb8daaa5e6c2635afb9592",
+    "src/atomx/config/__init__.py": "09a008eff100a4f1ab5448689cb445c7bb964d8cded5a4d987d981c95c0578f3",
+    "src/atomx/config/ion_catalog.py": "9a3f0a4fff9252bb1ab1bab7ed7f8baa6a6524b2a4067bf5bdc5ca57fe2fbe7c",
+    "src/atomx/config/ionic.py": "892e4a0adeff107e202fa6829ee771ab9532f2c535a1469447b65207881092b7",
+    "src/atomx/config/parsing.py": "e7a5b7878f12a4b969aae7925cddad2539560177a442def4892b018d23b5ba4e",
+    "src/atomx/embedding/charge_transfer_multiplet.py": "27643199cdc2879299f0ed26d99284c575773e53e64edbae9325edc6bf928b3a",
+    "src/atomx/embedding/ed_dmft.py": "a75da61ab84d397a030ab725f313643bb45ebbaba3d4a2db0b0725a4aa6d527f",
+    "src/atomx/methods/csf/solver.py": "b1f06ddd56bbfd22af53599eed2154c2db035bbea568dfe31f16648ad503aece",
+    "src/atomx/methods/pair_dyson.py": "b8713963c95e6b26ab9f4ce7c1943181bbb5c67b11021317e9265afce81e1de5",
+    "src/atomx/methods/pair_response.py": "dcdcf402f0ad98e9010b1cd69ce35769c30d009eab8b64d46f325e70ebd2026b",
+    "src/atomx/physics/csf/state_view.py": "9450d4689e5bc9d52b71e4b1fae9ab47798e1ae779ced5dc3beab4bfd359102f",
+    "src/atomx/reference_data/soft_xray_l_edge.py": "31870fb8d550089c1e2803c45546a8f43f3c3c0ec8aad9356d7ca0930ed8116b"
+  },
+  "scope": "The atlas is historical. Source digests identify replay code, not recalculated atlas-wide observables. See fe_field.md for six live Fe comparisons. Cluster input identity and scoring in thermal_result.json.",
+  "selected_columns_baseline": {
+    "charge_transfer_multiplet.py": "27643199cdc2879299f0ed26d99284c575773e53e64edbae9325edc6bf928b3a",
+    "ed_dmft.py": "785f6eceb3e16ab351d4616a519e2bf1f9be9439c970dd706248cf8cbcdd7db7"
+  }
+}

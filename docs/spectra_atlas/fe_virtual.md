@@ -50,7 +50,7 @@
 
 用最终的径向实现独立重算 s、d4、fixed_s、fixed_d4，用时分别为 2.972、39.294、4.111、41.909 秒。剔除计时记录后，四组的全部字段与首次归档逐项一致。
 
-验证脚本在独立 Python 进程内临时绑定 DF 子类，仅改变径向准备，结束后立即恢复。不能与同进程内其他求解并发。fixed 的优化阶段能量只属于旧占据乘积模型，不用于 CI 线位或闭壳能量验证。离线重放不需要原始求解器。实算须从 41169789 提取原求解器树。请在仓库根目录执行，单进程预留 2 GiB。
+[当前实现](../spectra_strategy/fe_field.md)在求解器实例上选择径向场。下列归档使用旧版验证脚本，在独立 Python 进程内临时绑定 DF 子类，仅改变径向准备，结束后立即恢复。不能与同进程内其他求解并发。fixed 的优化阶段能量只属于旧占据乘积模型，不用于 CI 线位或闭壳能量验证。离线重放不需要原始求解器。实算须从 41169789 提取原求解器树。请在仓库根目录执行，单进程预留 2 GiB。
 
 ~~~bash
 export PYTHONPATH=src:. OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMBA_NUM_THREADS=1
@@ -58,9 +58,14 @@ export PYTHONPATH=src:. OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS
 .venv/bin/python -m pytest -q tests/test_fe_virtual.py tests/test_fe_balance.py tests/test_fe_double.py
 out=$(mktemp -d)
 git archive 41169789 src | tar -x -C "$out"
-export PYTHONPATH="$out/src:."
+git archive 3fd7850b docs/spectra_atlas | tar -x -C "$out"
+python_abs="$PWD/.venv/bin/python"
+(
+cd "$out" || exit 1
+export PYTHONPATH="$out/src:$out"
 for model in s d4 fixed_s fixed_d4; do
-  taskset -c 5 .venv/bin/python -m docs.spectra_atlas.fe_virtual --folder "$out" --run "$model"
+  taskset -c 5 "$python_abs" -m docs.spectra_atlas.fe_virtual --folder "$out" --run "$model"
 done
-.venv/bin/python -m docs.spectra_atlas.fe_virtual --folder "$out" --combine "$out/report.json"
+"$python_abs" -m docs.spectra_atlas.fe_virtual --folder "$out" --combine "$out/report.json"
+)
 ~~~

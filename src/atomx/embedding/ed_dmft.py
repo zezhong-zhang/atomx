@@ -77,15 +77,26 @@ def _apply_cdag(state: int, i: int):
     return state | (1 << i), sgn
 
 
-def interaction_table(V: np.ndarray) -> dict:
-    """H_U acting on the 2^10 d configurations: {d_state: [(d_state', amp), ...]}."""
+def interaction_table(V: np.ndarray, *, columns: tuple[int, ...] | None = None) -> dict:
+    """H_U matrix columns indexed by d occupation masks.
+
+    By default compute all 2**ND columns. Selecting inputs does not restrict
+    reachable outputs, change the integral threshold or reorder any sums.
+    """
+    if columns is not None and not isinstance(columns, tuple):
+        raise TypeError("columns must be a tuple of d masks")
+    if columns is not None and any(
+        isinstance(st, bool) or not isinstance(st, int) or not 0 <= st < 1 << ND
+        for st in columns
+    ):
+        raise ValueError("d column must be a ten-bit integer mask")
     terms = [
         (i, j, k, l, V[i, j, k, l])
         for i, j, k, l in itertools.product(range(ND), repeat=4)
         if abs(V[i, j, k, l]) > 1e-12 and i != j and k != l
     ]
     table = {}
-    for st in range(1 << ND):
+    for st in (range(1 << ND) if columns is None else columns):
         acc = {}
         for i, j, k, l, v in terms:
             s1, g1 = _apply_c(st, k)
@@ -166,6 +177,90 @@ class EDSolution:
     weights: dict = field(
         default_factory=dict
     )  # configuration weights d^n in ground state
+    tied_sectors: tuple[int, ...] = ()  # within the solved charge window
+
+
+def _sector_eigh(h):
+    """Complete Hermitian eigensystem. Use only exact disconnections of H.
+
+    Use the sparse graph of nonzero entries, without any magnitude threshold.
+    Scatter each eigenvector back into the original determinant order and
+    globally sort roots before the grand-canonical sector comparison.
+    """
+    from scipy.sparse import csr_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    count, labels = connected_components(csr_matrix(h != 0), directed=False)
+    if count == 1:
+        return np.linalg.eigh(h)
+    order = np.argsort(labels, kind="stable")
+    groups = np.split(order, np.cumsum(np.bincount(labels))[:-1])
+    vectors = np.zeros_like(h)
+    energies = np.empty(len(h), dtype=h.real.dtype)
+    blocks = []
+    for group in groups:
+        if len(group) == 1:
+            energies[group] = h[group, group].real
+        else:
+            e, v = np.linalg.eigh(h[np.ix_(group, group)])
+            energies[group] = e
+            blocks.append((group, v))
+    columns = np.argsort(energies, kind="stable")
+    position = np.empty_like(columns)
+    position[columns] = np.arange(len(h))
+    single = np.flatnonzero(np.bincount(labels)[labels] == 1)
+    vectors[single, position[single]] = 1
+    for group, v in blocks:
+        vectors[np.ix_(group, position[group])] = v
+    return energies[columns], vectors
+
+
+def _sector_transfer(states, target, final, initial, orb, apply):
+    """Project c or c† applied to occupied roots, without a dense transition matrix."""
+    lifted = np.zeros((len(target), initial.shape[1]), dtype=initial.dtype)
+    for j, mask in enumerate(states):
+        dest, sign = apply(mask, orb)
+        if dest is not None:
+            # At fixed orbital the nonzero mapping of bit masks is injective.
+            lifted[target[dest]] = sign * initial[j]
+    # Conjugate only the few prepared columns, not the full final-state basis.
+    return (final.T @ lifted.conj()).conj()
+
+
+def _merge_lehmann(p, r, wtol):
+    """Apply wtol to the total spectral weight of each unresolved pole.
+
+    The existing 1e-9 eV groups are anchored at the lowest contributing
+    energy, not grown transitively. A unitary within a degenerate space
+    can redistribute individual matrix elements but not their total norm.
+    """
+    if not np.isfinite(wtol) or wtol < 0:
+        raise ValueError("wtol must be finite and nonnegative")
+    if not np.all(np.isfinite(p)) or not np.all(np.isfinite(r)) or np.any(r < 0):
+        raise ValueError("expected real poles with finite nonnegative weights")
+    active = np.flatnonzero(r > 0)
+    order = active[np.argsort(p[active], kind="stable")]
+    poles, weights = [], []
+    for i in order:
+        if not poles or p[i] - poles[-1] >= 1e-9:
+            poles.append(p[i])
+            weights.append(r[i])
+        else:
+            weights[-1] += r[i]
+    keep = np.array(weights) > wtol
+    if not keep.any():
+        raise ValueError("wtol removed every Lehmann pole")
+    return np.array(poles)[keep], np.array(weights)[keep]
+
+
+def _grand_minima(energies, mu):
+    """Compare E(N)-mu*N in search order with a scale-aware roundoff guard."""
+    values = {n: e - mu * n for n, e in energies.items()}
+    winner = min(values, key=values.get)
+    scale = {n: abs(e) + abs(mu*n) for n, e in energies.items()}
+    eps = 32 * np.finfo(float).eps
+    return tuple(n for n in values
+                 if values[n] - values[winner] <= eps * (scale[n] + scale[winner]))
 
 
 def solve_ed(
@@ -181,7 +276,14 @@ def solve_ed(
     max_dim=6000,
     spins=(0,),
 ):
-    """spins: spin channels for which G/Sigma are computed ((0,) for PM; (0, 1) for magnetic
+    """Compute a thermal spectrum within one charge sector.
+
+    On a grand-energy tie within floating point resolution use the first
+    sector in the supplied search order. Report all ties in the solved
+    window. No grand-canonical population of different charges is implied.
+    wtol is the threshold on merged pole residues, after the thermal cutoff.
+
+    spins: spin channels for which G/Sigma are computed ((0,) for PM; (0, 1) for magnetic
     solutions). PM fields (poles, sigma_inf, sigma_poles) are spin-up; per-spin results are in
     poles_s / sigma_inf_s / sigma_poles_s keyed by (a, s)."""
     eps2, eb2, Vb2 = _spin2(eps), _spin2(eb), _spin2(Vb)
@@ -200,7 +302,7 @@ def solve_ed(
                     f"(eps-mu={np.round(np.asarray(eps) - mu, 2)}, eb-mu={np.round(np.asarray(eb) - mu, 2)})"
                 )
             st, H = build_sector(N, eps, eb, Vb, table)
-            ev, vec = np.linalg.eigh(H)
+            ev, vec = _sector_eigh(H)
             sect[N] = (st, ev, vec)
         return True
 
@@ -208,7 +310,8 @@ def solve_ed(
         need(N)
     # E(N) - mu N is convex: walk the window until the minimum is interior
     for _ in range(6):
-        N0 = min(sect, key=lambda N: sect[N][1][0] - mu * N)
+        tied = _grand_minima({n: entry[1][0] for n, entry in sect.items()}, mu)
+        N0 = tied[0]
         if (N0 - 1 in sect) and (N0 + 1 in sect):
             break
         if not (need(N0 - 1) and need(N0 + 1)) or (
@@ -222,7 +325,7 @@ def solve_ed(
     w = np.exp(-(e0 - e0[0]) / kT)
     w /= w.sum()
     gs = np.nonzero(w > 1e-10)[0]
-    sol = EDSolution(N0=N0, E0=float(e0[0]))
+    sol = EDSolution(N0=N0, E0=float(e0[0]), tied_sectors=tied)
     # configuration weights and d occupancy
     maskd = (1 << ND) - 1
     nd_tot = 0.0
@@ -244,17 +347,8 @@ def solve_ed(
     for sp in spins:
         for a in range(5):
             orb = 2 * a + sp
-            Cm = np.zeros((len(stm), len(st0)))
-            Cp = np.zeros((len(stp), len(st0)))
-            for n, s in enumerate(st0):
-                s1, g1 = _apply_c(s, orb)
-                if s1 is not None:
-                    Cm[im[s1], n] = g1
-                s2, g2 = _apply_cdag(s, orb)
-                if s2 is not None:
-                    Cp[ip[s2], n] = g2
-            Am = vm.conj().T @ Cm @ v0[:, gs]
-            Ap = vp.conj().T @ Cp @ v0[:, gs]
+            Am = _sector_transfer(st0, im, vm, v0[:, gs], orb, _apply_c)
+            Ap = _sector_transfer(st0, ip, vp, v0[:, gs], orb, _apply_cdag)
             p = np.concatenate([np.concatenate([e0[g] - em for g in gs]), np.concatenate([ep - e0[g] for g in gs])])
             r = np.concatenate(
                 [
@@ -262,18 +356,7 @@ def solve_ed(
                     np.concatenate([w[g] * np.abs(Ap[:, k]) ** 2 for k, g in enumerate(gs)]),
                 ]
             )
-            keep = r > wtol
-            p, r = p[keep], r[keep]
-            o = np.argsort(p)
-            p, r = p[o], r[o]
-            P, R = [p[0]], [r[0]]
-            for pi, ri in zip(p[1:], r[1:], strict=True):
-                if pi - P[-1] < 1e-9:
-                    R[-1] += ri
-                else:
-                    P.append(pi)
-                    R.append(ri)
-            p, r = np.array(P), np.array(R)
+            p, r = _merge_lehmann(p, r, wtol)
             m1 = float((r * p).sum() / r.sum())
 
             def f(x, r=r, p=p):
@@ -296,7 +379,9 @@ def solve_ed(
             zs, Rs = np.array(zs), np.array(Rs)
             # cancel the bath pole of Delta: zero of G at eb with 1/G residue Vb^2
             vb, ebv = Vb2[a, sp], eb2[a, sp]
-            if vb != 0 and len(zs):
+            if vb != 0 and not len(zs):
+                raise RuntimeError(f"missing bath pole for orbital {a} spin {sp}")
+            if vb != 0:
                 j = int(np.argmin(np.abs(zs - ebv)))
                 # pruned poles (w < wtol) next to the zero perturb R at ~1e-5
                 if abs(zs[j] - ebv) > 1e-4 or abs(Rs[j] - vb**2) > 1e-3 * max(1, vb**2):

@@ -1,0 +1,37 @@
+--- a/src/atomx/embedding/charge_transfer_multiplet.py
++++ b/src/atomx/embedding/charge_transfer_multiplet.py
+@@ -583,3 +583,3 @@
+-def _dd_table(F0: float, F2: float, F4: float, columns: tuple[int, ...] | None = None) -> dict:
+-    """Cache by Slater integrals and exact ordered d input masks, independent of bath bits."""
+-    return interaction_table(coulomb_cubic({"F0": F0, "F2": F2, "F4": F4}), columns=columns)
++def _dd_table(F0: float, F2: float, F4: float) -> dict:
++    """d-d interaction table on the 2^10 d configurations, cached (it costs ~0.3 s to build)."""
++    return interaction_table(coulomb_cubic({"F0": F0, "F2": F2, "F4": F4}))
+@@ -633,0 +634 @@
++    table = _dd_table(par.F0dd, par.F2dd, par.F4dd)
+@@ -636,3 +637 @@
+-    columns = tuple(map(int, np.unique(dval)))
+-    table = _dd_table(par.F0dd, par.F2dd, par.F4dd, columns)
+-    for u in columns:
++    for u in np.unique(dval):
+--- a/src/atomx/embedding/ed_dmft.py
++++ b/src/atomx/embedding/ed_dmft.py
+@@ -80,13 +80,2 @@
+-def interaction_table(V: np.ndarray, *, columns: tuple[int, ...] | None = None) -> dict:
+-    """H_U matrix columns indexed by d occupation masks.
+-
+-    By default compute all 2**ND columns. Selecting inputs does not restrict
+-    reachable outputs, change the integral threshold or reorder any sums.
+-    """
+-    if columns is not None and not isinstance(columns, tuple):
+-        raise TypeError("columns must be a tuple of d masks")
+-    if columns is not None and any(
+-        isinstance(st, bool) or not isinstance(st, int) or not 0 <= st < 1 << ND
+-        for st in columns
+-    ):
+-        raise ValueError("d column must be a ten-bit integer mask")
++def interaction_table(V: np.ndarray) -> dict:
++    """H_U acting on the 2^10 d configurations: {d_state: [(d_state', amp), ...]}."""
+@@ -99 +88 @@
+-    for st in (range(1 << ND) if columns is None else columns):
++    for st in range(1 << ND):

@@ -1,0 +1,54 @@
+{
+  "csv_sha256": "c83812dd2299f8fa05960cf30ca9f1c2dd8e5995347db031d12ed95c16ec3d27",
+  "disagreements": [
+    {
+      "abbreviation": "6d2.7s",
+      "charge": 6,
+      "full": "1s2 2s2 2p6 3s2 3p6 3d10 4s2 4p6 4d10 4f14 5s2 5p6 5d10 5f14 6s2 6p6 6d3",
+      "job": "1s2 2s2 2p6 3s2 3p6 3d10 4s2 4p6 4d10 4f14 5s2 5p6 5d10 5f14 6s2 6p6 6d2 7s1",
+      "z": 109
+    },
+    {
+      "abbreviation": "6d2.7s",
+      "charge": 7,
+      "full": "1s2 2s2 2p6 3s2 3p6 3d10 4s2 4p6 4d10 4f14 5s2 5p6 5d10 5f14 6s2 6p6 6d3",
+      "job": "1s2 2s2 2p6 3s2 3p6 3d10 4s2 4p6 4d10 4f14 5s2 5p6 5d10 5f14 6s2 6p6 6d2 7s1",
+      "z": 110
+    }
+  ],
+  "elements_neutral_vs_listed": 90,
+  "grid_sha256": "dcd1445c384517f2d745c3a9eed7e3b5c15c5f2b5a4bf7f47fc1c887de69745d",
+  "ground_selection_version": "nist_levels_gsie_isoelectronic_v2",
+  "ionization_kinds": {
+    "evaluated": 311,
+    "missing": 172,
+    "semiempirical": 919,
+    "theoretical": 4617
+  },
+  "ions": 7021,
+  "model": "DHF; Breit=historical scalar_legacy; QED=True; Fermi nucleus; isotope-specific leading normal mass shift",
+  "official_ionization_sha256": "194593d90cede2cfb0a3761731b9dbdeda68d55d28d9e5054a83b4b603d6f3e5",
+  "official_ionization_url": "https://physics.nist.gov/cgi-bin/ASD/ie.pl?spectra=H-Og&units=1&format=1&submit=Retrieve+Data&at_num_out=on&sp_name_out=on&ion_charge_out=on&el_name_out=on&seq_out=on&shells_out=on&conf_out=on&level_out=on&ion_conf_out=on&e_out=0&unc_out=on&biblio=on",
+  "ranges": 471,
+  "scope": "Historical configuration seeds only. No assignment of levels, new SCF, measured energies or accuracy.",
+  "solver_version": "occupied_orbital_root_guard_v2",
+  "source_sha256": {
+    "full_dhf.sqlite": "263bb49b5c8727522be17528ff8ff901f42ff8f9318b25c817dcd6fde5b9da83",
+    "official_ionization_energies.html": "194593d90cede2cfb0a3761731b9dbdeda68d55d28d9e5054a83b4b603d6f3e5",
+    "spectra.sqlite": "9a2bed31bae66f578cdfd52f8ddfee41ea03bbae09e6aeff1e90583ef563bbfa"
+  },
+  "statuses": {
+    "shell_agreement": 6017,
+    "source_conflict": 2,
+    "unlisted_analogue": 937,
+    "unlisted_neutral": 65
+  },
+  "totals": {
+    "has_alternative": 713,
+    "job_vs_listed": 2,
+    "listed": 6019,
+    "neutral_vs_listed": 3228,
+    "neutral_vs_unlisted_job": 703,
+    "unlisted": 1002
+  }
+}

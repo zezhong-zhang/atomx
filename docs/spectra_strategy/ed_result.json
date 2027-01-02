@@ -1,0 +1,101 @@
+{
+  "affinity": [
+    12
+  ],
+  "controlled": false,
+  "full": {
+    "N0": 17,
+    "cpu": 6.355159624000001,
+    "energy_eV": -838.9076489705755,
+    "load": 31.93994140625,
+    "moment": -4.393990596721076e-12,
+    "occupancy": 7.002468082751979,
+    "residue_sums": [
+      0.9999999993575198,
+      0.9999999987978679,
+      0.9999999987978687,
+      0.99999999935752,
+      0.9999999987978723,
+      0.9999999993575198,
+      0.9999999987978678,
+      0.9999999987978692,
+      0.99999999935752,
+      0.9999999987978725
+    ],
+    "tied": [
+      17
+    ],
+    "wall": 6.423369938973337
+  },
+  "numpy": "2.2.6",
+  "paired": [
+    {
+      "cpu": 13.526428926000001,
+      "load": 32.17578125,
+      "max_energy_delta_eV": 0.0,
+      "max_matrix_delta_per_eV": 0.0,
+      "method": "eigh",
+      "peak_KiB": 879840,
+      "wall": 13.619536901009269
+    },
+    {
+      "cpu": 0.08329910699999843,
+      "load": 32.17578125,
+      "max_energy_delta_eV": 2.3874235921539366e-12,
+      "max_matrix_delta_per_eV": 3.818427063562475e-16,
+      "method": "_sector_eigh",
+      "peak_KiB": 879840,
+      "wall": 0.08330258191563189
+    },
+    {
+      "cpu": 0.08341819099999981,
+      "load": 32.17578125,
+      "max_energy_delta_eV": 2.3874235921539366e-12,
+      "max_matrix_delta_per_eV": 3.818427063562475e-16,
+      "method": "_sector_eigh",
+      "peak_KiB": 879840,
+      "wall": 0.08548817003611475
+    },
+    {
+      "cpu": 17.052439179,
+      "load": 31.716796875,
+      "max_energy_delta_eV": 0.0,
+      "max_matrix_delta_per_eV": 0.0,
+      "method": "eigh",
+      "peak_KiB": 879840,
+      "wall": 17.199741079937667
+    }
+  ],
+  "sectors": {
+    "16": {
+      "count": 24,
+      "cubic_ratio": 154.41229947592427,
+      "largest": 513,
+      "matrix_sha256": "f42b536460e6a09f9c3f9950b60f11909334b5bff46fda20ce9772282e9fac45",
+      "size": 4845
+    },
+    "17": {
+      "count": 24,
+      "cubic_ratio": 127.65891447218765,
+      "largest": 114,
+      "matrix_sha256": "61c007db8bb0ea7344af7445d481ca2f2aba81dc0dd1933920d02c89ea6156fe",
+      "size": 1140
+    },
+    "18": {
+      "count": 24,
+      "cubic_ratio": 95.76131572334069,
+      "largest": 28,
+      "matrix_sha256": "f797bcf5f96e1b37c47656716077856cf8514c5e475a17cdaf5e95f074f5d3b2",
+      "size": 190
+    },
+    "19": {
+      "count": 10,
+      "cubic_ratio": 100.0,
+      "largest": 2,
+      "matrix_sha256": "745dde966d58742015a706840acbb2dbc1633bb2d31bc1b82cfc388edb86d0fc",
+      "size": 20
+    }
+  },
+  "seed": 3507,
+  "solver_sha256": "a75da61ab84d397a030ab725f313643bb45ebbaba3d4a2db0b0725a4aa6d527f"
+}

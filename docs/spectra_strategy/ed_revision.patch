@@ -1,0 +1,140 @@
+--- a/src/atomx/embedding/ed_dmft.py
++++ b/src/atomx/embedding/ed_dmft.py
+@@ -180,84 +179,0 @@
+-    tied_sectors: tuple[int, ...] = ()  # within the solved charge window
+-
+-
+-def _sector_eigh(h):
+-    """Complete Hermitian eigensystem. Use only exact disconnections of H.
+-
+-    Use the sparse graph of nonzero entries, without any magnitude threshold.
+-    Scatter each eigenvector back into the original determinant order and
+-    globally sort roots before the grand-canonical sector comparison.
+-    """
+-    from scipy.sparse import csr_matrix
+-    from scipy.sparse.csgraph import connected_components
+-
+-    count, labels = connected_components(csr_matrix(h != 0), directed=False)
+-    if count == 1:
+-        return np.linalg.eigh(h)
+-    order = np.argsort(labels, kind="stable")
+-    groups = np.split(order, np.cumsum(np.bincount(labels))[:-1])
+-    vectors = np.zeros_like(h)
+-    energies = np.empty(len(h), dtype=h.real.dtype)
+-    blocks = []
+-    for group in groups:
+-        if len(group) == 1:
+-            energies[group] = h[group, group].real
+-        else:
+-            e, v = np.linalg.eigh(h[np.ix_(group, group)])
+-            energies[group] = e
+-            blocks.append((group, v))
+-    columns = np.argsort(energies, kind="stable")
+-    position = np.empty_like(columns)
+-    position[columns] = np.arange(len(h))
+-    single = np.flatnonzero(np.bincount(labels)[labels] == 1)
+-    vectors[single, position[single]] = 1
+-    for group, v in blocks:
+-        vectors[np.ix_(group, position[group])] = v
+-    return energies[columns], vectors
+-
+-
+-def _sector_transfer(states, target, final, initial, orb, apply):
+-    """Project c or c† applied to occupied roots, without a dense transition matrix."""
+-    lifted = np.zeros((len(target), initial.shape[1]), dtype=initial.dtype)
+-    for j, mask in enumerate(states):
+-        dest, sign = apply(mask, orb)
+-        if dest is not None:
+-            # At fixed orbital the nonzero mapping of bit masks is injective.
+-            lifted[target[dest]] = sign * initial[j]
+-    # Conjugate only the few prepared columns, not the full final-state basis.
+-    return (final.T @ lifted.conj()).conj()
+-
+-
+-def _merge_lehmann(p, r, wtol):
+-    """Apply wtol to the total spectral weight of each unresolved pole.
+-
+-    The existing 1e-9 eV groups are anchored at the lowest contributing
+-    energy, not grown transitively. A unitary within a degenerate space
+-    can redistribute individual matrix elements but not their total norm.
+-    """
+-    if not np.isfinite(wtol) or wtol < 0:
+-        raise ValueError("wtol must be finite and nonnegative")
+-    if not np.all(np.isfinite(p)) or not np.all(np.isfinite(r)) or np.any(r < 0):
+-        raise ValueError("expected real poles with finite nonnegative weights")
+-    active = np.flatnonzero(r > 0)
+-    order = active[np.argsort(p[active], kind="stable")]
+-    poles, weights = [], []
+-    for i in order:
+-        if not poles or p[i] - poles[-1] >= 1e-9:
+-            poles.append(p[i])
+-            weights.append(r[i])
+-        else:
+-            weights[-1] += r[i]
+-    keep = np.array(weights) > wtol
+-    if not keep.any():
+-        raise ValueError("wtol removed every Lehmann pole")
+-    return np.array(poles)[keep], np.array(weights)[keep]
+-
+-
+-def _grand_minima(energies, mu):
+-    """Compare E(N)-mu*N in search order with a scale-aware roundoff guard."""
+-    values = {n: e - mu * n for n, e in energies.items()}
+-    winner = min(values, key=values.get)
+-    scale = {n: abs(e) + abs(mu*n) for n, e in energies.items()}
+-    eps = 32 * np.finfo(float).eps
+-    return tuple(n for n in values
+-                 if values[n] - values[winner] <= eps * (scale[n] + scale[winner]))
+@@ -279,8 +195 @@
+-    """Compute a thermal spectrum within one charge sector.
+-
+-    On a grand-energy tie within floating point resolution use the first
+-    sector in the supplied search order. Report all ties in the solved
+-    window. No grand-canonical population of different charges is implied.
+-    wtol is the threshold on merged pole residues, after the thermal cutoff.
+-
+-    spins: spin channels for which G/Sigma are computed ((0,) for PM; (0, 1) for magnetic
++    """spins: spin channels for which G/Sigma are computed ((0,) for PM; (0, 1) for magnetic
+@@ -305 +214 @@
+-            ev, vec = _sector_eigh(H)
++            ev, vec = np.linalg.eigh(H)
+@@ -313,2 +222 @@
+-        tied = _grand_minima({n: entry[1][0] for n, entry in sect.items()}, mu)
+-        N0 = tied[0]
++        N0 = min(sect, key=lambda N: sect[N][1][0] - mu * N)
+@@ -328 +236 @@
+-    sol = EDSolution(N0=N0, E0=float(e0[0]), tied_sectors=tied)
++    sol = EDSolution(N0=N0, E0=float(e0[0]))
+@@ -350,2 +258,11 @@
+-            Am = _sector_transfer(st0, im, vm, v0[:, gs], orb, _apply_c)
+-            Ap = _sector_transfer(st0, ip, vp, v0[:, gs], orb, _apply_cdag)
++            Cm = np.zeros((len(stm), len(st0)))
++            Cp = np.zeros((len(stp), len(st0)))
++            for n, s in enumerate(st0):
++                s1, g1 = _apply_c(s, orb)
++                if s1 is not None:
++                    Cm[im[s1], n] = g1
++                s2, g2 = _apply_cdag(s, orb)
++                if s2 is not None:
++                    Cp[ip[s2], n] = g2
++            Am = vm.conj().T @ Cm @ v0[:, gs]
++            Ap = vp.conj().T @ Cp @ v0[:, gs]
+@@ -359 +276,12 @@
+-            p, r = _merge_lehmann(p, r, wtol)
++            keep = r > wtol
++            p, r = p[keep], r[keep]
++            o = np.argsort(p)
++            p, r = p[o], r[o]
++            P, R = [p[0]], [r[0]]
++            for pi, ri in zip(p[1:], r[1:], strict=True):
++                if pi - P[-1] < 1e-9:
++                    R[-1] += ri
++                else:
++                    P.append(pi)
++                    R.append(ri)
++            p, r = np.array(P), np.array(R)
+@@ -382,3 +310 @@
+-            if vb != 0 and not len(zs):
+-                raise RuntimeError(f"missing bath pole for orbital {a} spin {sp}")
+-            if vb != 0:
++            if vb != 0 and len(zs):
