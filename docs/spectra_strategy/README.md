@@ -8,7 +8,7 @@
 
 **资源选择。** 若只能并行两项，开 Fe XVII 和 NiO。前者可以把跨代码偏差定位到径向场、角积分或多体截断，后者同时约束屏蔽与交换。若只能新增一组实测，首选带同步参考、同一试样的 NiO 偏振 XAS 与二维 RIXS。Hg/Yb、Cu、Ce 的前置工作分别是独立末孔标尺、路径相位的物理实现和样品结构证据。
 
-**从路线图进入实施**　[架构与全量任务台账](IMPLEMENTATION.md) · [分期实算与复核](results.md) · [Fe XVII 完整 CI 与占据场](fe_ci.md) · [NiO 晶体空态与散射](nio_bands.md) · [Ne⁺ 逐末态孔宽](ne_width.md) · [固定电子浴耗时](ed.md)。以下为原战略快照。
+**从路线图进入实施**　[架构与全量任务台账](IMPLEMENTATION.md) · [一个基态派生五种谱](shared.md) · [分期实算与复核](results.md) · [Fe XVII 完整 CI 与占据场](fe_ci.md) · [NiO 晶体空态与散射](nio_bands.md) · [Ne⁺ 逐末态孔宽](ne_width.md) · [固定电子浴耗时](ed.md)。以下为原战略快照。
 
 ## 01　先分清记录、实验和验证
 

@@ -11,7 +11,11 @@ an observed state. Bind a solved level or a statistical population to the
 retained CI operator via [AtomicStateView](ATOMIC_STATE_DESIGN.md).
 The [L-edge cluster](spectra_strategy/thermal.md) shares its electronic
 preparation across absorption and scattering, including the energy reference
-of each populated initial state.
+of each populated initial state. The [five-probe L-edge workflow](spectra_strategy/shared.md)
+binds one such ensemble to the neutral intermediate poles, projected density
+response and charged removal channels. XPS and nonresonant XES share the
+ionized sector. Its electron number differs from the resonant sector. A
+single projected screened interaction carries no implicit feedback into CI.
 
 The external FSCC interface source-binds the denominator engine when translating
 raw fixed-point updates into retained-equation bounds. Known legacy numerator
@@ -65,7 +69,7 @@ a CSF basis. Consumers still preflight construction memory and bind all states.
 | `io/` | Versioned result persistence |
 | `properties/`, `scattering/` | Observables and process calculations consuming solved states |
 | `xfel/` | Pulse-driven populations, Monte Carlo cascades, coherent magnetic-state dynamics and transient observables |
-| `reference_data/`, `workflows/` | Source parsing, matching and comparison services |
+| `reference_data/`, `workflows/` | Source parsing, matching, shared spectroscopy and comparison services |
 | `viz/`, `spectrum/`, `plasma/` | Rendering, spectral synthesis and population/rate models |
 | `scripts/` | Supported command-line workflows |
 

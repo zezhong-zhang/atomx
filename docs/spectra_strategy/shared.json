@@ -1,0 +1,289 @@
+{
+  "digest": {
+    "loss_0.0001": "4c6056342fdddfa1febc3932e966e5c516868be898bc0ad8a08528a6669734ce",
+    "loss_1": "d6fbd672a14f9bc4149dc81483af959b3cd4364aa9030f1581897bae0de2c83f",
+    "loss_3": "e1c2b1cfa5696ce52d345ffac598839ac13c2f776798e1f3be2b321d6b3a3605",
+    "rixs": "7a7d82bf40447edb7279c961ecf967e4383e774a6efdb93567223e0bdf76f7c6",
+    "xas": "dfecac56740d0c7daf834be541d22007c984254e75e77a7a3e4c4ce257cd3c8c",
+    "xes": "1395c312f6157661e844826baf52a953bc7556088d7c34b479c8d8f16cfbc0de",
+    "xps": "adadc773c5dc44372df3827d07b71223f1066b5eb15b54b73bb012c8afa802db"
+  },
+  "experiment": {
+    "historical_aligned": {
+      "L2_minus_L3_exp": 17.04,
+      "L2_minus_L3_th": 18.46,
+      "abs_shift_eV": -2.042,
+      "branching_exp": 0.8176,
+      "branching_th": 0.7601,
+      "instrument_fwhm_eV": 0.2,
+      "nrms": 0.0581,
+      "oxide": "NiO",
+      "peaks": [
+        {
+          "exp_rel_eV": 0.0,
+          "theory_rel_eV": -0.14
+        },
+        {
+          "exp_rel_eV": 17.04,
+          "theory_rel_eV": 17.2
+        },
+        {
+          "exp_rel_eV": 18.06,
+          "theory_rel_eV": 18.46
+        }
+      ],
+      "pearson_r": 0.9491
+    },
+    "measured_L3_eV": 854.0399999999945,
+    "predicted_L3_eV": 855.942323837272,
+    "raw_pearson": 0.11171094467459507,
+    "source": {
+      "channel": "PEY",
+      "data": "7fd69193e2dab3da695620154b19f11187efc9fbfc3d2316ad990d6c307f56d5",
+      "license": "CC-BY-4.0",
+      "points": 207,
+      "raw": "77eaf3a5894a5fedf52fd70c527adc68a01422bdfbf90d49cce09d627e4ecdd1",
+      "scan": "0806fec7-4e87-471c-a85f-93abaca2e206/21033034.dat"
+    }
+  },
+  "features": {
+    "anti_fraction": 0.0014330245705697952,
+    "dd_eV": [
+      1.0100000000000013,
+      1.8150000000000022,
+      2.990000000000003
+    ],
+    "dims": [
+      45,
+      60
+    ],
+    "gaps_eV": [
+      0.0,
+      0.10612514876966017
+    ],
+    "gates": {
+      "dd": [
+        true,
+        true,
+        true
+      ],
+      "ratio": false,
+      "spacing": false,
+      "spin": true
+    },
+    "incident_eV": 855.9223238372721,
+    "l2_ratio": 1.2602903804137557,
+    "l2_split_eV": 1.259999999999991,
+    "rixs_total": 4.72979177192279,
+    "spin_eV": 0.13253412867024064,
+    "weights": [
+      0.983779150976348,
+      0.01622084902365195
+    ],
+    "xas_sum": 0.800000000000003
+  },
+  "loss": {
+    "0.0001": {
+      "bare_eV": 279113392.4761957,
+      "centroid_eV": 860.9120478178387,
+      "lines": 120,
+      "max_negative_im_W": 9797414.079333475,
+      "max_negative_im_chi": 1.2576219615175155e-10,
+      "weight": 5.155666255607394e-11
+    },
+    "1": {
+      "bare_eV": 2.791133924761957,
+      "centroid_eV": 860.8888051713045,
+      "lines": 120,
+      "max_negative_im_W": 0.08991638101666381,
+      "max_negative_im_chi": 0.011541904277095328,
+      "weight": 0.004719983055415268
+    },
+    "3": {
+      "bare_eV": 0.3101259916402175,
+      "centroid_eV": 860.713020099539,
+      "lines": 120,
+      "max_negative_im_W": 0.0054794794457836155,
+      "max_negative_im_chi": 0.05697219738443253,
+      "weight": 0.022871891131491136
+    }
+  },
+  "max_error_prior": [
+    3.496580802675453e-11,
+    6.211836600655829e-11,
+    0.0,
+    0.0,
+    2.8457236567192012e-11,
+    0.0,
+    6.781117889431698e-10,
+    0.0,
+    5.7154558863459215e-11
+  ],
+  "numpy": "2.2.6",
+  "sources": {
+    "charge_transfer_multiplet.py": "27643199cdc2879299f0ed26d99284c575773e53e64edbae9325edc6bf928b3a",
+    "check_thermal.py": "cab5fbc662a5d7b2c30c79d9e7f4256b7f6b9f6fd8a7a5453aba404522d87305",
+    "core_spectra.py": "12bf3ed88a14daf96bd4be1dfa97e0dbe9b691ed5624296b69fe84b48f3f8e06",
+    "fp_xas_score.py": "5d679abfe267cb40ca240744dafa16fc631f9fe21ddb8daaa5e6c2635afb9592",
+    "l23.py": "d342fc6654b69b01ba700d50edc8f05fcca5ca5a79fa848b96e6cd2e962613a9",
+    "l23_ionization.py": "ef605c96686498065d6f08d99bc21c55d40bffca74437c5f9bec403dcc3cabe4",
+    "l23_loss.py": "029681267a9209b2faab7115b05185a25ea5dcaea3beac748124c8acf6f7cc0d",
+    "nio_inputs.json": "ea1dff72ce7a477d2feef0d0835ec12f5925affa512e440e63b123391b032a69",
+    "nio_radial.json": "8910bc183c8eec2972356d7ee376d3acb78badf2f1034315764531c5d755e923",
+    "nio_radial.py": "d2b27a017fbebb7ccaecc5b032f44d61e958ca571d2db47c70beb18bbf4a430d",
+    "shared.py": "4d11b7eff0e3f4011d2e8805c88c417a2d5e44e6c79b9c0de0462f6726a66066"
+  },
+  "structure_sha256": "845bd8e31d151ef6044de2fada329ed8cbee7cd70e69af671189b1be269e9f5b",
+  "timing": {
+    "load_limit": 16,
+    "load_ok": false,
+    "runs": [
+      {
+        "cluster_s": 2.632178455009125,
+        "cpu": [
+          10
+        ],
+        "cpu_s": 2.19730703,
+        "load": [
+          44.4482421875,
+          43.931640625
+        ],
+        "mode": "separate",
+        "peak_KiB": 262996,
+        "process_s": 7.067973645986058,
+        "work_s": 2.640106128063053
+      },
+      {
+        "cluster_s": 2.23870428907685,
+        "cpu": [
+          10
+        ],
+        "cpu_s": 1.830915767,
+        "load": [
+          44.177734375,
+          44.177734375
+        ],
+        "mode": "shared",
+        "peak_KiB": 262996,
+        "process_s": 7.930724950041622,
+        "work_s": 2.2566777360625565
+      },
+      {
+        "cluster_s": 1.6470799600938335,
+        "cpu": [
+          10
+        ],
+        "cpu_s": 1.4559356019999998,
+        "load": [
+          43.8427734375,
+          43.8427734375
+        ],
+        "mode": "shared",
+        "peak_KiB": 262996,
+        "process_s": 5.8606577650643885,
+        "work_s": 1.6491789070423692
+      },
+      {
+        "cluster_s": 2.0982997310347855,
+        "cpu": [
+          10
+        ],
+        "cpu_s": 1.6137995899999997,
+        "load": [
+          44.095703125,
+          44.087890625
+        ],
+        "mode": "separate",
+        "peak_KiB": 262996,
+        "process_s": 6.018463160959072,
+        "work_s": 2.10002971207723
+      },
+      {
+        "cluster_s": 3.109625943005085,
+        "cpu": [
+          10
+        ],
+        "cpu_s": 2.186477484,
+        "load": [
+          44.087890625,
+          44.08056640625
+        ],
+        "mode": "separate",
+        "peak_KiB": 262996,
+        "process_s": 6.40984084608499,
+        "work_s": 3.112317185034044
+      },
+      {
+        "cluster_s": 1.8452785429544747,
+        "cpu": [
+          10
+        ],
+        "cpu_s": 1.509698426,
+        "load": [
+          44.314453125,
+          44.314453125
+        ],
+        "mode": "shared",
+        "peak_KiB": 262996,
+        "process_s": 7.506296778097749,
+        "work_s": 1.8471596679883078
+      },
+      {
+        "cluster_s": 2.2285667109536007,
+        "cpu": [
+          10
+        ],
+        "cpu_s": 1.3510580209999996,
+        "load": [
+          44.36962890625,
+          44.58056640625
+        ],
+        "mode": "shared",
+        "peak_KiB": 262996,
+        "process_s": 6.498321421910077,
+        "work_s": 2.2339432149892673
+      },
+      {
+        "cluster_s": 2.2444513710215688,
+        "cpu": [
+          10
+        ],
+        "cpu_s": 1.576115378,
+        "load": [
+          44.58056640625,
+          44.53369140625
+        ],
+        "mode": "separate",
+        "peak_KiB": 262996,
+        "process_s": 6.320338092977181,
+        "work_s": 2.246431373991072
+      },
+      {
+        "cluster_s": 0.3592406800016761,
+        "cpu": [
+          10
+        ],
+        "cpu_s": 129.811294972,
+        "load": [
+          44.49072265625,
+          51.71435546875
+        ],
+        "mode": "df",
+        "peak_KiB": 549932,
+        "process_s": 195.9189975290792,
+        "work_s": 191.19869567500427
+      }
+    ]
+  },
+  "volume_bohr3": 122.51234577600002,
+  "xes": {
+    "centroid_eV": 863.724543244619,
+    "lines": 32400,
+    "weight": 0.323500761868034
+  },
+  "xps": {
+    "centroid_eV": 897.0885569069952,
+    "lines": 540,
+    "weight": 6.0000000000000195
+  }
+}
