@@ -46,6 +46,22 @@ def test_checked_in_plan_and_guidance(capsys):
     assert "tests/test_spectra_atlas.py" in areas["evidence"]["tests"]
 
 
+def test_shared_probe_workflow_routes_to_observables():
+    paths = [
+        "src/atomx/workflows/l23.py",
+        "src/atomx/embedding/l23_ionization.py",
+        "src/atomx/embedding/l23_loss.py",
+    ]
+    routes = work.route(AREAS, paths)
+    assert set(routes) == {"observables"}
+    assert {
+        "tests/test_l23_workflow.py",
+        "tests/test_l23_ionization.py",
+        "tests/test_l23_loss.py",
+        "tests/test_nio_radial.py",
+    } <= set(routes["observables"]["tests"])
+
+
 def test_tracked_area_coverage(capsys):
     if not (work.ROOT / ".git").exists():
         pytest.skip("The tracked file inventory requires a Git checkout")

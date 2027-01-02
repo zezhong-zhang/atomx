@@ -125,6 +125,7 @@
       "src/atomx/properties/",
       "src/atomx/scattering/",
       "src/atomx/embedding/",
+      "src/atomx/workflows/l23.py",
       "src/atomx/lineshapes/",
       "src/atomx/spectrum/",
       "src/atomx/uta/",
@@ -159,6 +160,8 @@
       "tests/test_core_elnes.py",
       "tests/test_cu_k_*",
       "tests/test_embedding_*",
+      "tests/test_l23_*",
+      "tests/test_nio_radial.py",
       "tests/test_photoionization.py",
       "tests/test_reciprocal*",
       "tests/test_scattering_*",
@@ -169,6 +172,10 @@
     "consult": ["physics", "numerics", "evidence"],
     "tests": [
       "tests/test_transition_conventions.py",
+      "tests/test_l23_workflow.py",
+      "tests/test_l23_loss.py",
+      "tests/test_l23_ionization.py",
+      "tests/test_nio_radial.py",
       "tests/test_scattering_spectroscopy_consistency.py",
       "tests/test_band_rixs.py",
       "tests/test_cu_k_heldout.py"
