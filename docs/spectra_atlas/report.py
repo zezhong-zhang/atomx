@@ -125,7 +125,7 @@ def finish(n, *links):
     if x > 572:
         raise ValueError("sources overflow")
     txt(40, 818, "ATOMX     /     SPECTROSCOPY     +     EXPERIMENT", 7.7, GREY, True)
-    txt(555, 818, f"{n:02}    /    38", 8, INK, True, "right")
+    txt(555, 818, f"{n:02}    /    42", 8, INK, True, "right")
     c.showPage()
 
 
@@ -3492,6 +3492,361 @@ def paired_ionization(d):
     )
 
 
+def response_panel(d):
+    new = d["coupled"]
+    ka = new["ka"]
+    begin(
+        39,
+        "Kα   /   残余离子",
+        "双孔场减小最坏误差，却抬高平均误差",
+        "按供体角动量重建双孔阈值，出射电子感受带电残余离子的直接与交换场。每列均使用相同 24 条实测线。",
+    )
+    sub(162, "主表仍采用逐孔磁响应", "对 NIST Direct 的绝对误差   /   eV")
+    rows = []
+    for key, label in [
+        ("free", "逐孔磁响应"),
+        ("threshold", "加双孔阈值"),
+        ("direct", "阈值与直接场"),
+        ("ion", "再加非局域交换"),
+        ("theory", "NIST Theory"),
+    ]:
+        v = ka["summary"][key]
+        rows.append(
+            [
+                label,
+                *[
+                    f"{v[t]:.4f}"
+                    for t in ("mae_eV", "max_eV", "centroid_mae_eV", "split_mae_eV")
+                ],
+            ]
+        )
+    table(
+        177,
+        [152, 94, 86, 95, 88],
+        ["方案", "线位 MAE", "最大偏差", "重心 MAE", "劈裂 MAE"],
+        rows,
+        23,
+        em=(1,),
+    )
+    sub(354, "哪些能级发生了偏移", "重心按 1∶2 加权，劈裂取 KL₃ 减 KL₂   /   eV")
+    rows = []
+    for e in ("Ar", "Ca", "Yb", "Hg"):
+        b, x = [ka["errors_eV"][m][e] for m in ("free", "ion")]
+        rows.append(
+            [
+                e,
+                *[
+                    f"{v:+.4f}"
+                    for v in (
+                        b["centroid"],
+                        x["centroid"],
+                        b["splitting"],
+                        x["splitting"],
+                    )
+                ],
+            ]
+        )
+    table(
+        369,
+        [73, 111, 111, 110, 110],
+        ["元素", "原重心差", "新重心差", "原劈裂差", "新劈裂差"],
+        rows,
+        24,
+        em=(2, 4),
+    )
+    lines(
+        516,
+        "Ca 重心上移 0.136 eV，主要来自闭通道。相同作用也推高了 Ar。Hg 劈裂中闭、开通道的变化",
+        "分别约为 −11 和 +10 meV。净差与网格、插值误差同量级，尚不能判为可靠改善。",
+        f"160 与 200 样条之间的最大线位或间隔差为 {1000 * ka['max_grid_eV']['absolute']:.2f} meV。固定供体基，尚缺不同双孔态之间的混合。",
+    )
+    sub(
+        597,
+        "实测时间分开记录",
+        "Hg 单元素   /   四个单线程进程   /   峰值负载 %.2f" % new["hg"]["peak_load"],
+    )
+    h = new["hg"]
+    lines(
+        621,
+        f"双网格五组对照共 {new['ka_wall']:.2f} s，含 24 个中性场，复用逐孔和双虚态结果。负载偏高，仅记用时。",
+        "Hg 另计含基态和三个孔态的墙钟。原序、并行、并行、原序依次为 "
+        + "、".join(f"{v:.2f}" for v in h["wall"])
+        + " s。",
+        f"两对加速为 {h['speed'][0]:.2f} 和 {h['speed'][1]:.2f} 倍，极点及端点逐项相同。两种算法的总 CPU 时间相近。",
+    )
+    takeaway(
+        687,
+        "最坏线由 Ca KL₃ 转为 Hg KL₂",
+        f"新方案在 {ka['wins']['theory']}/24 条线上比 NIST Theory 更接近实测，原方案为 16/24。保留两个完整版本。",
+    )
+    finish(
+        39,
+        NIST,
+        ("双孔能量账本", NOW + "nist_causal/ka_response.md"),
+        ("Hg 并行复算", NOW + "nist_causal/ka_fast.md"),
+    )
+
+
+def copper_panel(d):
+    a = d["coupled"]
+    begin(
+        40,
+        "Cu K   /   振幅约束",
+        "中段所需的增幅会损害高波数精度",
+        "同一套卫星核、能零和带符号的 k²χ。利用实测约束检验统一放大或统一减弱阻尼，两种改动均未用于预测。",
+    )
+    sub(163, "293 K 的全窗差距来自哪里", "R 越低越好   /   ΔR 为 atomx 减同核 FEFF10")
+    rows = []
+    for k, label in (
+        ("low", "3 至 5"),
+        ("mid5", "5 至 7"),
+        ("high", "7 至 9"),
+        ("full", "全窗 3 至 9"),
+    ):
+        v = d["pairs"]["cu"][k]
+        rows.append(
+            [
+                label,
+                f"{v['atomx']:.5f}",
+                f"{v['feff']:.5f}",
+                f"{v['share']:.1%}",
+                f"{v['gap'] * v['share']:+.5f}",
+            ]
+        )
+    table(
+        179,
+        [107, 89, 109, 109, 101],
+        ["区间 / Å⁻¹", "atomx R", "同核 FEFF10", "实测平方占比", "对全窗贡献"],
+        rows,
+        24,
+        em=(4,),
+    )
+    lines(
+        324,
+        "5–7 Å⁻¹ 的贡献超过全窗净差。7–9 Å⁻¹ 贡献为负，抵消了一部分差距。分段只在最后一段包含右端点。",
+    )
+    sub(367, "17 项共同满足的边界", "共同增益 g   /   有效方差减少量 d 以 10⁻³ Å² 计")
+    rows = []
+    for k, label in [
+        ("full_high", "全窗和高段追平外码"),
+        ("all", "再要求中段追平"),
+        ("preserve", "再保住原高段精度"),
+    ]:
+        v = a["cu"][k]
+        row = [label]
+        for field, m in [("gain", 1), ("d", 1000)]:
+            row.extend(f"{v[field][bound] * m:.4f}" for bound in ("minimum", "maximum"))
+        rows.append(row + ["有" if v["d"]["feasible"] else "无"])
+    table(
+        384,
+        [147, 70, 70, 82, 82, 64],
+        ["条件", "g 下界", "g 上界", "d 下界", "d 上界", "交集"],
+        rows,
+        25,
+        em=(5,),
+    )
+    lines(
+        512,
+        "先分别检验 z → g z 与 z → exp(2 k² d) z。室温中段给出下界，APS 92 导数峰能零的高段给出上界。",
+        "若两种增强同时使用，g ≥ 1、d ≥ 0 时仍只有原谱能保住该高段。多个能零和温差不计作独立样品。",
+    )
+    sub(586, "晶格模型给出的变化方向", "110 最近邻纵向方差   /   293 K")
+    r = a["msrd"]["293"]
+    lines(
+        613,
+        f"Debye、两壳与六壳力常数模型分别为 {r['debye'] * 1000:.3f}、{r['lattice'] * 1000:.3f}、{r['six_shells'] * 1000:.3f} × 10⁻³ Å²。后两者均增大热方差。",
+        "最近邻方差只作方向核对。整谱包含不同路径和回采动量，各自受声子协方差及电子损失影响。",
+    )
+    takeaway(
+        687,
+        "全窗对原生 FEFF10 占优，对同核 FEFF10 仍只有 8/17 项占优",
+        "保持现有高波数结果，需要检验动量或路径依赖的干涉。上述边界仅用于排查机制，不作为校准参数。",
+    )
+    finish(
+        40,
+        ("原始测量", DOI + "10.5281/zenodo.15127434"),
+        ("归因和扫描身份", NOW + "spectra_atlas/cu_pair.md"),
+        ("边界与方差", NOW + "spectra_atlas/cu_bound.md"),
+        ("晶格全阶核对", NOW + "spectra_tier2/lattice_full/README.md"),
+    )
+
+
+def modes_panel(d):
+    v = d["coupled"]["ce"]
+    begin(
+        41,
+        "Ce:YAG   /   变温吸收",
+        "偶极导数只能解释低温缺口的一小部分",
+        "从共同声子浴分出短、长键两个局域模式，加入位移引起的偶极变化与振动重叠之间的干涉。",
+    )
+    sub(162, "陶瓷 123 K 与 473 K", "340 和 460 nm 依次列出   /   实验仅提供比值")
+    rows = [["陶瓷实测", "—", "—", "0.33933", "1.502", "0.616"]]
+    for name, label in [
+        ("condon", "固定偶极"),
+        ("bare", "裸导数"),
+        ("static", "静态屏蔽"),
+        ("dynamic", "动态屏蔽"),
+    ]:
+        r = v[name]
+        rows.append(
+            [
+                label,
+                *[f"{x:.4f}" for x in r["cold"]],
+                f"{r['ratios'][0]:.5f}",
+                *[f"{x:.3f}" for x in r["ratios"][2:]],
+            ]
+        )
+    table(
+        179,
+        [104, 79, 79, 83, 85, 85],
+        ["方法", "冷 340", "冷 460", "冷端比", "340 热/冷", "460 热/冷"],
+        rows,
+        23,
+        em=(3,),
+    )
+    inc = v["dynamic"]["oscillator"] / v["condon"]["oscillator"] - 1
+    lines(
+        345,
+        f"前两数为预测吸收系数，单位 cm⁻¹。动态屏蔽导数使冷端第二带积分振子强度提高 {inc:.2%}。",
+        "第二个 4f 双重态向第二带的 340 nm 贡献由冷端 0.095 升至热端 2.953 cm⁻¹，预测温变仍过强。",
+    )
+    sub(412, "膜和 EFG 需分别通过 1% 门槛", "连续边带峰   /   295 K")
+    rows = []
+    for name, label in (("film", "参考膜"), ("paterek", "EFG")):
+        r = v["dynamic"]["bands"][name]
+        rows.append(
+            [label, *[f"{e:.3%}" for e in r["relative"]], f"{r['spacing']:+.2f}"]
+        )
+    table(
+        427,
+        [140, 109, 109, 157],
+        ["样品", "第一带偏差", "第二带偏差", "间距偏差 / cm⁻¹"],
+        rows,
+        24,
+        em=(1,),
+    )
+    lines(
+        529,
+        f"10 μm 薄膜情景下面积比 {v['dynamic']['area']:.5f}，实测 0.18340。两样品第一带峰差仅 6.87 cm⁻¹，实测约 412。",
+        "EFG 的位移导数由膜迁移。各样品的中心能量和偶极分别计算，仍缺 EFG 独立的位移轨道。",
+    )
+    sub(598, "显式逐项求和与配对求和", "473 K   /   14 支跃迁   /   仅光学响应")
+    times = d["coupled"]["ce_wall"]
+    lines(
+        623,
+        "显式、配对、配对、显式的耗时依次为 "
+        + "、".join(f"{v:.5f}" for v in times)
+        + " 秒。",
+        f"复响应相对差 1.59 × 10⁻¹⁵。加速 {times[0] / times[1]:.2f} 与 {times[3] / times[2]:.2f} 倍，仅计已知电子态后的光学响应。",
+    )
+    takeaway(
+        687,
+        "第二带的积分和固定波长吸收需要分开验收",
+        "室温膜面积比接近实验，低温陶瓷吸收比仍仅达到实测约 29%。样品、光路与观测量不能互换。",
+    )
+    finish(
+        41,
+        ("双模与变温原件", NOW + "branch_physics/ce_modes2.md"),
+        ("EFG", DOI + "10.1016/j.jlumin.2019.05.056"),
+        ("薄膜实验", DOI + "10.3390/ma16051869"),
+    )
+
+
+def iron_panel(d):
+    new = d["coupled"]
+    fe = new["fe"]
+    exp = new["fe_exp"]
+    begin(
+        42,
+        "Fe XVII   /   新增实测",
+        "八条线位与振子强度给出不同判断",
+        "电子束离子阱中的 Fe¹⁶⁺。吸收跃迁从同一基态出发，逐线对照 Shah 等表 1。未平移或替换光子频率。",
+    )
+    sub(162, "理论减实验", "长度规范 E1   /   n ≤ 5 单激发   /   单位 eV")
+    rows = []
+    for i, label in enumerate(exp["ids"]):
+        rows.append(
+            [
+                label,
+                f"{exp['exp_eV'][i]:.3f}({exp['unc_meV'][i]})",
+                *[
+                    f"{fe[k]['signed'][i]:+.3f}"
+                    for k in ("bq5", "facfixed5", "facfr5", "mbpt")
+                ],
+            ]
+        )
+    table(
+        178,
+        [53, 108, 71, 93, 95, 95],
+        ["线", "实验", "atomx", "FAC 冻结", "FAC 弛豫", "FAC-MBPT"],
+        rows,
+        22,
+        em=(2,),
+    )
+    table(
+        379,
+        [161, 71, 93, 95, 95],
+        [
+            "八线 MAE",
+            *[f"{fe[k]['mae']:.3f}" for k in ("bq5", "facfixed5", "facfr5", "mbpt")],
+        ],
+        [],
+        h=22,
+    )
+    lines(
+        426,
+        "括号是实验不确定度。FAC 前两列为本地有限波长计算，最后一列来自原论文。关闭组态弛豫后与",
+        "atomx 的排名改变。论文大规模 CI 只报 n=3 六线，其 MAE 为 0.0125 eV。",
+    )
+    sub(
+        488,
+        "振子强度比 f(3C) / f(3D)",
+        "Kühn 等实验 3.51 ± 0.02 ± 0.07，同文理论 3.55(2)",
+    )
+    table(
+        504,
+        [164, 91, 82, 83, 95],
+        ["atomx 单激发", "八线 MAE", "长度比", "速度比", "含基态 / s"],
+        [
+            [
+                label,
+                f"{fe[k]['mae']:.3f}",
+                f"{fe[k]['ratio']:.4f}",
+                f"{fe[k]['velocity_ratio']:.4f}",
+                f"{fe[k]['wall']:.2f}",
+            ]
+            for k, label in [
+                ("dc4", "n ≤ 4  DC"),
+                ("bq4", "n ≤ 4  DCB + 模型 QED"),
+                ("bq5", "n ≤ 5  DCB + 模型 QED"),
+            ]
+        ],
+        23,
+        em=(2,),
+    )
+    speed = new["fe_speed"]
+    wall = new["fe_wall"]
+    lines(
+        619,
+        "两线速度与长度速率比均约 0.935，公共偏差在比值中抵消。高角动量自能使用近似。上表负载偏高。",
+        "单核另测 n ≤ 4 含基态全程，先算所有能级对与直接求基态吸收交替计时，顺序为 A、B、B、A。",
+        "依次为 "
+        + "、".join(f"{v:.2f}" for v in wall)
+        + f" s，提速 {speed[0]:.2f} 和 {speed[1]:.2f} 倍。基态吸收的全部有符号振幅相同。",
+    )
+    takeaway(
+        687,
+        "单激发空间扩至 n = 5 后，强度比仍偏高",
+        "现有单激发模型的 3C/3D 随空间增大偏离实验。下一步应在共同轨道上比较能级混合与光学矩阵元。",
+    )
+    finish(
+        42,
+        ("Shah 等 · 2024 · CC BY 4.0", DOI + "10.3847/1538-4357/ad454b"),
+        ("Kühn 等 · 2022", DOI + "10.1103/PhysRevLett.129.245001"),
+        ("原生表与复核", NOW + "spectra_atlas/reference_set.md"),
+    )
+
+
 def main(path):
     global c
     d = load()
@@ -3537,6 +3892,10 @@ def main(path):
     paired_windows(d)
     paired_thermal(d)
     paired_ionization(d)
+    response_panel(d)
+    copper_panel(d)
+    modes_panel(d)
+    iron_panel(d)
     c.save()
 
 

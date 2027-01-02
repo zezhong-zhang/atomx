@@ -154,7 +154,7 @@ class TransitionCalculator:
 
     def compute_all(self, multipoles=None, gauge='length',
                     line_resolution='uta', ci_det_cap=2000, *,
-                    fallback='error', ci_reference=None):
+                    fallback='error', ci_reference=None, ground_only=False):
         """Compute all allowed transitions.
 
         Parameters
@@ -175,6 +175,9 @@ class TransitionCalculator:
             Explicit closed-shell orbital reference for determinant CI. This
             path constructs a Dirac–Coulomb CI Hamiltonian; it does not inherit
             post-SCF corrections from the reference or run a replacement SCF.
+        ground_only : bool
+            Only enumerate lines from the minimum energy in a solved
+            J-resolved CSF expansion. All exact ties are retained.
         ci_det_cap : int
             Maximum determinants per (J, M) block for the CI engine.
         gauge : {'length', 'velocity', 'both'}
@@ -209,10 +212,14 @@ class TransitionCalculator:
             raise ValueError("fallback must be 'error' or 'uta'")
         if ci_reference is not None and line_resolution != 'ci':
             raise ValueError("ci_reference requires line_resolution='ci'")
+        if not isinstance(ground_only, bool):
+            raise TypeError("ground_only must be a bool")
+        if ground_only and (self.atom._csf_result is None or ci_reference is not None):
+            raise ValueError("ground_only requires solved J-resolved CSF states")
         # Already computed correlated states define their own Hamiltonian and
         # tensor operators. Never replace them with a separately solved atom.
         if self.atom._csf_result is not None and ci_reference is None:
-            return self._compute_mcdhf_transitions(multipoles, gauge)
+            return self._compute_mcdhf_transitions(multipoles, gauge, ground_only)
         if line_resolution == 'ci':
             from atomx.properties.transitions.ci_lines import CISizeError
             try:
@@ -456,7 +463,7 @@ class TransitionCalculator:
             A_velocity=A_velocity,
         )
 
-    def _compute_mcdhf_transitions(self, multipoles, gauge):
+    def _compute_mcdhf_transitions(self, multipoles, gauge, ground_only=False):
         """Transitions between MCDHF CI eigenstates.
 
         For MCDHF, the transition matrix element between states |I> and |F> is:
@@ -475,7 +482,25 @@ class TransitionCalculator:
         results = []
         self._csf_radial_cache = {}
 
-        for I in range(n_states):
+        if ground_only:
+            if not all(csf_has_explicit_j(c) for c in csfs):
+                raise ValueError("ground_only requires J-resolved CSFs")
+            if not n_states or not np.isfinite(state_energies).all():
+                raise ValueError("ground_only requires finite state energies")
+            minimum = min(state_energies)
+            lower = [i for i, energy in enumerate(state_energies) if energy == minimum]
+        else:
+            lower = range(n_states)
+
+        # Preserve CSF order and every nonzero coefficient, including weak
+        # interfering paths. The support belongs to this eigensystem alone.
+        support, dominant = [], []
+        for col in range(n_states):
+            coeff = mixing[:, col]
+            active = np.flatnonzero(coeff)
+            support.append(range(len(csfs)) if len(active) == len(csfs) else active)
+            dominant.append(int(np.argmax(np.abs(coeff))))
+        for I in lower:
             for F in range(n_states):
                 if I == F:
                     continue
@@ -494,8 +519,7 @@ class TransitionCalculator:
                     # Infer 2J/parity of each state from its dominant CSF and
                     # apply the many-electron tensor selection rule before the
                     # expensive CSF-pair accumulation.
-                    dom_I = int(np.argmax(np.abs(mixing[:, I])))
-                    dom_F = int(np.argmax(np.abs(mixing[:, F])))
+                    dom_I, dom_F = dominant[I], dominant[F]
                     explicit_I = csf_has_explicit_j(csfs[dom_I])
                     explicit_F = csf_has_explicit_j(csfs[dom_F])
                     if explicit_I and explicit_F:
@@ -522,12 +546,10 @@ class TransitionCalculator:
                     # pair without the cost of two outer loops.
                     sum_gauges = ('length', 'velocity') if gauge == 'both' else (gauge,)
                     total_me = {g: 0.0 for g in sum_gauges}
-                    for r, csf_r in enumerate(csfs):
-                        for s, csf_s in enumerate(csfs):
-                            c_F = mixing[r, F]
-                            c_I = mixing[s, I]
-                            if abs(c_F * c_I) < 1e-12:
-                                continue
+                    for r in support[F]:
+                        csf_r, c_F = csfs[r], mixing[r, F]
+                        for s in support[I]:
+                            csf_s, c_I = csfs[s], mixing[s, I]
                             for g in sum_gauges:
                                 me = self._csf_transition_me(
                                     csf_r, csf_s, orbitals_dict, bsp_data,
@@ -649,7 +671,7 @@ class TransitionCalculator:
 
 def compute_transitions(atom, multipoles=None, gauge='length',
                         line_resolution='uta', ci_det_cap=2000, *,
-                    fallback='error', ci_reference=None):
+                        fallback='error', ci_reference=None, ground_only=False):
     """Convenience function to compute transitions for a solved Atom.
 
     Parameters
@@ -659,7 +681,9 @@ def compute_transitions(atom, multipoles=None, gauge='length',
     multipoles : list of str
         Default: ['E1'].
     gauge : str
-        'length' or 'velocity'.
+        'length', 'velocity' or 'both'.
+    ground_only : bool
+        Retain all exactly degenerate lowest states of a J-resolved CSF result.
     line_resolution : {'uta', 'ci'}
         MCDHF states use exact CSF tensors for either setting. For other
         result types, ``'uta'`` selects statistical strengths and ``'ci'``
@@ -676,4 +700,4 @@ def compute_transitions(atom, multipoles=None, gauge='length',
     return calc.compute_all(multipoles, gauge,
                             line_resolution=line_resolution,
                             ci_det_cap=ci_det_cap, fallback=fallback,
-                            ci_reference=ci_reference)
+                            ci_reference=ci_reference, ground_only=ground_only)

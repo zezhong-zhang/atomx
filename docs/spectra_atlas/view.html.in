@@ -61,13 +61,14 @@ details{padding-top:10px}summary{cursor:pointer;color:#285f83}svg{display:block;
 <h1>全谱实验偏差与领域代码对照</h1>
 <p>同一实测样本，逐项对照指定方法。谱形、绝对线位和强度各自判定，不能合并成总分。</p>
 <section aria-label="全谱实验偏差首页">
-<div class="label">本轮配对复核　·　报告第 35–38 页</div>
-<p>24 条 Kα 的平均绝对误差从 0.517 降到 0.262 eV，NIST Theory 为 0.358 eV。最大误差仍较大，实验不确定度可能改变排序。Cu 同核全窗、Ce 双带间距与低温吸收仍有差距。</p>
+<div class="label">本轮配对复核　·　报告第 39–42 页</div>
+<p>Kα 的最坏偏差从 0.900 降至 0.851 eV，但双孔场使 24 线平均误差从 0.262 升至 0.321 eV。新增 Fe XVII 八线误差为 1.867 eV，文献 FAC-MBPT 为 0.057 eV。Cu 中段与 Ce 低温第二带仍偏弱。</p>
+<p class="note"><a href="../nist_causal/ka_response.md">Kα 双孔场</a>　<a href="../nist_causal/ka_fast.md">Hg 并行</a>　<a href="cu_bound.md">Cu 振幅约束</a>　<a href="../branch_physics/ce_modes2.md">Ce 动态偶极</a>　<a href="reference_set.md">Fe XVII 八线</a></p>
 <p class="note"><a href="../nist_causal/hg_pair.md">高 Z 磁响应</a>　<a href="fac_pair.md">FAC 实算</a>　<a href="cu_pair.md">Cu 窗口</a>　<a href="si_pair.md">独立 Si 样品</a>　<a href="../branch_physics/ce_pair.md">Ce 双带</a>　<a href="xps_pair.md">同基组 XPS</a></p>
 <br>
-<div class="flow"><h2>同一实验上的偏差分布</h2><span><a href="overview_zh.png">查看高清原图</a>　<a href="atomx_spectra_zh.pdf">38 页矢量报告</a>　<a href="protocol.md">样本与来源</a></span></div>
-<p class="note">ΔE 为理论减实验。前五项按各自单位统计，越低越好。点击图像可放大。下方保留历史版本的交互分组，部分模型与本图不同。</p>
-<a href="overview_zh.png"><img src="overview_zh.png" style="display:block;width:100%;height:auto;margin-top:14px" alt="原 14 线和新增 16 线 XPS 的平均绝对误差分别为 0.116 和 0.147 eV，12 元素 Kα 新方案为 0.262 eV。图中列出 12 个分图和补充核验。"></a>
+<div class="flow"><h2>同一实验上的偏差分布</h2><span><a href="overview_zh.png">查看高清原图</a>　<a href="atomx_spectra_zh.pdf">42 页矢量报告</a>　<a href="protocol.md">样本与来源</a></span></div>
+<p class="note">ΔE 为理论减实验。前六项按各自单位统计，越低越好。点击图像可放大。下方保留历史版本的交互分组，部分模型与本图不同。</p>
+<a href="overview_zh.png"><img src="overview_zh.png" style="display:block;width:100%;height:auto;margin-top:14px" alt="原 14 线和新增 16 线 XPS 的平均绝对误差分别为 0.116 和 0.147 eV，12 元素 Kα 磁响应为 0.262 eV，Fe XVII 为 1.867 eV。图中列出 12 个分图和补充核验。"></a>
 </section>
 <h2>交互分组与历史对照</h2>
 <div class="duo">

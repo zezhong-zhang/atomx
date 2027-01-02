@@ -85,14 +85,13 @@ def doublets(baseline):
     )
 
 
-def thermometry(cover):
-    raw = _read("branch_physics/ce")
+def thermal_samples(cover, raw, models):
     ref = json.loads((DOC / "branch_physics/ce_dephase.json").read_bytes())[
         "validation"
     ]
     old = cover["ce"]
     data = {}
-    for k in ("shared", "transfer"):
+    for k in models:
         v, p = raw["validation"][k], raw["prediction"][k]
         if (
             v["database_sha256"] != ref["database_sha256"]
@@ -144,6 +143,12 @@ def thermometry(cover):
             area=film["areas"]["ratio"],
             profile=profile.tolist(),
         )
+    return data
+
+
+def thermometry(cover):
+    raw = _read("branch_physics/ce")
+    data = thermal_samples(cover, raw, ("shared", "transfer"))
     samples = raw["resonance"]["measurements"]
     if [m["paired"] for m in samples] != [False, True, True, False]:
         raise ValueError("unpaired trace timing")

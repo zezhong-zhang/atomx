@@ -332,3 +332,31 @@ def test_research_columns_stay_aligned_with_experimental_ids():
     assert b["ratios"][0] < d["cover"]["ce"]["thermal"]["measured"][0]
     for k in ("film", "paterek"):
         assert b["bands"][k]["spacing"] > a["bands"][k]["spacing"] > 0
+
+
+def test_coupled_panels_retain_controlled_timings_and_failed_gates():
+    d = evidence.read("spectra_atlas/evidence.json")["data"]
+    new = evidence.coupled.summary(d["cover"], d["lines"])
+    assert json.loads(json.dumps(new)) == d["coupled"]
+    s = new["ka"]["summary"]
+    assert s["free"]["mae_eV"] < s["ion"]["mae_eV"] < s["theory"]["mae_eV"]
+    assert s["ion"]["max_eV"] < s["free"]["max_eV"]
+    assert new["ka"]["wins"]["theory"] == 12
+    assert new["cu"]["all"]["gain"]["feasible"]
+    assert not any(row["feasible"] for row in new["cu"]["preserve"].values())
+    ce = new["ce"]
+    observed = d["cover"]["ce"]["thermal"]["measured"][0]
+    assert ce["condon"]["ratios"][0] < ce["dynamic"]["ratios"][0] < observed
+    assert ce["condon"]["oscillator"] < ce["dynamic"]["oscillator"]
+    for sample in ce["dynamic"]["bands"].values():
+        assert abs(sample["relative"][0]) > 0.01 > abs(sample["relative"][1])
+    assert new["hg"]["controlled"] and not new["hg"]["tenfold"]
+    for clocks, speed in (
+        (new["hg"]["wall"], new["hg"]["speed"]),
+        (new["fe_wall"], new["fe_speed"]),
+    ):
+        a, b, c, e = clocks
+        np.testing.assert_allclose(speed, [a / b, e / c])
+        assert 1 < (a + e) / (b + c) < 10
+    a, b, c, e = new["ce_wall"]
+    assert (a + e) / (b + c) > 10  # optical step with solved electronic input only

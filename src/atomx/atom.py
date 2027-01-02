@@ -1795,13 +1795,17 @@ class Atom:
 
     def transitions(self, multipoles=None, gauge='length',
                     line_resolution='uta', ci_det_cap=2000, *,
-                    fallback='error', ci_reference=None):
+                    fallback='error', ci_reference=None, ground_only=False):
         """Compute radiative transitions between atomic states.
 
         Parameters
         ----------
         multipoles : list of str, optional
             Multipole types: 'E1', 'M1', 'E2', 'M2', etc. Default: ['E1'].
+        ground_only : bool, optional
+            For solved J-resolved CSF states, restrict the lower endpoint to
+            the minimum energy (all exact ties). This returns each line
+            separately without a population average. Other engines reject it.
         line_resolution : {'uta', 'ci'}
             ``'ci'`` switches single-configuration-pair atoms to the
             exact J-resolved determinant-CI line engine
@@ -1831,7 +1835,8 @@ class Atom:
         return calc.compute_all(multipoles, gauge,
                                 line_resolution=line_resolution,
                                 ci_det_cap=ci_det_cap, fallback=fallback,
-                                ci_reference=ci_reference)
+                                ci_reference=ci_reference,
+                                ground_only=ground_only)
 
     def hyperfine_constants(self, *args, **kwargs):
         """Magnetic-dipole and electric-quadrupole hyperfine constants.

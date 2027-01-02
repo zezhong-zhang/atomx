@@ -244,3 +244,20 @@ ratio of long-wavelength E1 rates using only the initial K-vacancy radial field.
 The two-line denominator excludes Auger decay and satellites. See the
 [experimental check](non_xas/xes.md) for the finite nucleus, post-SCF corrections,
 numerical controls, and limitations of the atomic comparison.
+
+### Ground-state absorption with resolved CSFs
+
+For an already solved J-resolved MCDHF expansion,
+`atom.transitions(["E1"], gauge="both", ground_only=True)` computes
+only lines with a lower energy equal to the minimum solved energy. All exact
+ties remain separate, including their state indices and signed reduced
+matrix elements. This does not combine nearly degenerate levels or assign
+populations. An external CI reference, a compact unresolved CSF expansion
+and single-configuration orbital transitions cannot supply this selection.
+The default still enumerates all lower states.
+
+Both paths now iterate over the ordered nonzero support of each mixing
+column. The former `abs(c_upper * c_lower) < 1e-12` shortcut could drop a
+weak interfering term. Only exact zeros are skipped at this contraction.
+The separate line-strength reporting floor and physical selection rules
+remain unchanged. See the [subset and interference checks](../tests/test_absorption_subset.py).

@@ -139,9 +139,11 @@ class Chart:
         for j, (values, col) in enumerate(traces):
             for i, val in enumerate(values, 1):
                 x, y = self.position(i, val)
-                offset = 4.1 * (j - (len(traces) - 1) / 2)
+                offset = (3.3 if len(traces) == 4 else 4.1) * (
+                    j - (len(traces) - 1) / 2
+                )
                 self.p.rule(x + offset, self.fy(0), x + offset, y, col, 0.72)
-                self.p.marker(x + offset, y, col, 2.5)
+                self.p.marker(x + offset, y, col, 1.6 if len(traces) == 4 else 2.5)
 
     def bars(self, traces):
         for j, (values, col) in enumerate(traces):
@@ -164,24 +166,24 @@ class Chart:
         self.p.text(self.x, self.y + 218, context, 11.5, GREY, limit=WIDTH)
 
 
-def headline(p, z, lines, pairs):
+def headline(p, z, lines, pairs, coupled):
     p.rect(0, 0, W, 91, NAVY)
     p.rect(PAD, 25, 6, 40, "#68D4BE")
     p.text(PAD + 19, 54, "atomx    /    全谱实验偏差与领域代码对照", 30, WHITE, True)
     p.text(
         PAD + 20,
         77,
-        "首页统计按谱类与观测量分组。偏差为理论减实验，下列五项主指标均越小越好。",
+        "首页统计按谱类与观测量分组。偏差为理论减实验，下列六项主指标均越小越好。",
         12.5,
         "#C4DADC",
     )
     p.text(
-        W - PAD, 42, "01   /   38     ·     2027.01.02", 13, "#96DDD1", True, "right"
+        W - PAD, 42, "01   /   42     ·     2027.01.02", 13, "#96DDD1", True, "right"
     )
     p.text(
         W - PAD,
         72,
-        "Kα 采用新研究方案。实验不确定度可能改变与 NIST 的排名。详见第 35–38 页。",
+        "Kα 保留逐孔磁响应。双孔场减小最大偏差，提高平均误差。详见第 39–42 页。",
         13,
         WHITE,
         align="right",
@@ -219,21 +221,30 @@ def headline(p, z, lines, pairs):
     ka = pairs["ka"]["comparison"]
     items.append(
         (
-            "Kα 新方案   /   12 元素 24 线",
+            "Kα 磁响应   /   12 元素 24 线",
             f"{ka['paired']['mae_eV']:.3f}",
             "MAE / eV",
             f"旧 {ka['C+B']['mae_eV']:.3f}    NIST {ka['theory']['mae_eV']:.3f}    FAC {ka['fac']['mae_eV']:.3f}",
         )
     )
+    fe = coupled["fe"]
+    items.append(
+        (
+            "Fe XVII   /   新增 8 线",
+            f"{fe['bq5']['mae']:.3f}",
+            "MAE / eV",
+            f"FAC 弛豫 {fe['facfr5']['mae']:.3f}    FAC-MBPT {fe['mbpt']['mae']:.3f}",
+        )
+    )
     p.rect(0, 91, W, 105, PALE)
     for i, (name, v, unit, ref) in enumerate(items):
-        x = PAD + 333 * i
+        x = PAD + 277 * i
         if i:
             p.rule(x - 17, 104, x - 17, 184, "#BDD2D5")
         p.text(x, 115, name, 13, GREY, True)
         w = p.text(x, 153, v, 30, AX, True)
         p.text(x + w + 14, 152, unit, 13, INK, True)
-        p.text(x, 178, ref, 12, INK, limit=299)
+        p.text(x, 178, ref, 12, INK, limit=248)
 
 
 def spectra(p, d):
@@ -328,11 +339,20 @@ def positions(p, d):
             ka = d["pairs"]["ka"]
             legend = [
                 ("atomx 磁响应", AX),
+                ("双孔场", CTRL),
                 ("NIST Theory", REF),
                 ("FAC 单组态", VIOLET),
             ]
             trials = [
                 (ka["paired"], AX),
+                (
+                    [
+                        v[b]
+                        for v in d["coupled"]["ka"]["errors_eV"]["ion"].values()
+                        for b in ("KL2", "KL3")
+                    ],
+                    CTRL,
+                ),
                 (row["reference"]["signed"], REF),
                 (ka["fac"], VIOLET),
             ]
@@ -354,8 +374,8 @@ def positions(p, d):
         main = row["atomx"]
         lead = f"RMSE {main['rmse']:.3f} eV，最大绝对偏差 {main['max_abs']:.3f} eV"
         if key == "ka":
-            lead = f"左 KL₂，右 KL₃。{ka['wins']}/{n} 线比 NIST 理论更接近实测"
-            note = f"对 FAC 为 {ka['fac_wins']}/{n}。最大误差 {ka['comparison']['paired']['max_eV']:.3f} eV，Hg 劈裂仍差。"
+            lead = f"左 KL₂，右 KL₃。磁响应 {ka['wins']}/{n} 线比 NIST 理论更接近实测"
+            note = f"双孔场 MAE {d['coupled']['ka']['summary']['ion']['mae_eV']:.3f} eV。Ca 改善，Hg 劈裂仍偏大。"
         elif key == "xps16":
             note = f"优于 SCAN {row['wins']}/{n}，优于 evGW₀ {row['evGW0']['wins']}/{n}。两项均为文献值。"
         else:
@@ -365,7 +385,7 @@ def positions(p, d):
         p,
         8,
         "Ce 气相与晶体   ·   相对偏差 / %",
-        [("气相或垂直线", AX), ("力比模型边带峰", CTRL)],
+        [("气相或垂直线", AX), ("动态偶极边带峰", CTRL)],
     )
     names = ["0→2", "0→3", "1→3", "膜Ⅰ", "膜Ⅱ", "EFGⅠ", "EFGⅡ"]
     q.axes(range(1, 8), [-4, -3, -2, -1, 0, 1], names, (0.5, 7.5))
@@ -374,7 +394,7 @@ def positions(p, d):
         values = [] if j else list(ce["gas"]["relative"])
         for sample in ("film", "paterek"):
             band = (
-                d["pairs"]["ce"]["transfer"]["bands"][sample]
+                d["coupled"]["ce"]["dynamic"]["bands"][sample]
                 if j
                 else ce["bands"][sample][mode]
             )
@@ -421,12 +441,12 @@ def profiles(p, d):
         f"薄样 401.75 eV，峰高归一。21 峰 MAE {n['peak_mae_meV']['coherent_eV']:.1f} 对 {n['peak_mae_meV']['two_step_eV']:.1f} meV。",
     )
     film = d["cover"]["ce"]["film"]
-    new = d["pairs"]["ce"]["transfer"]
+    new = d["coupled"]["ce"]["dynamic"]
     q = Chart(
         p,
         11,
         "Ce:YAG 薄膜   ·   吸光度对波长 / nm",
-        [("实验", INK), ("atomx 力比模型", AX)],
+        [("实验", INK), ("atomx 动态偶极", AX)],
     )
     q.axes([300, 350, 400, 450, 500, 550], [-0.1, 0.25, 0.6, 1])
     q.spectra([*film["series"][:2], new["profile"]])
@@ -437,7 +457,7 @@ def profiles(p, d):
     )
     t = d["cover"]["ce"]["thermal"]
     q = Chart(
-        p, 12, "Ce:YAG 陶瓷   ·   吸收比", [("实验", INK), ("atomx 力比模型", AX)]
+        p, 12, "Ce:YAG 陶瓷   ·   吸收比", [("实验", INK), ("atomx 动态偶极", AX)]
     )
     q.axes(
         range(1, 5),
@@ -448,7 +468,7 @@ def profiles(p, d):
     q.bars([(t["measured"], INK), (new["ratios"], AX)])
     q.caption(
         f"123 K 吸收比 {new['ratios'][0]:.4f}，实验 {t['measured'][0]:.4f}",
-        f"340 nm 预测吸收从 {t['cold'][0]:.2f} 增至 {new['cold'][0]:.2f} cm⁻¹。两带间距退化。",
+        f"340 nm 从固定偶极 {d['coupled']['ce']['condon']['cold'][0]:.3f} 增至 {new['cold'][0]:.3f} cm⁻¹。",
     )
 
 
@@ -524,7 +544,7 @@ def additional(p, d):
         [
             (
                 "Fe XVII  ·  3C/3D",
-                f"实测 {f['measured']:.2f}   模型 {f['atomx']:.3f}   Kühn 理论 {f['paper']:.2f}",
+                f"实测 {f['measured']:.2f}   n≤5 {d['coupled']['fe']['bq5']['ratio']:.3f}   Kühn 理论 {f['paper']:.2f}",
             ),
             ("Ne⁷⁺  ·  Kα", "q/r 偏低 8.90/13.88 meV，理论低 1.9/8.6"),
             ("类氦  ·  Ti、Fe", "4 线 MAE 0.1984 eV，Artemyev 0.1903"),
@@ -581,7 +601,7 @@ def draw(canvas, d, runs):
     canvas.bookmarkPage("1")
     canvas.addOutlineEntry("全谱实验偏差与领域代码对照", "1")
     p = Plate(canvas, runs)
-    headline(p, d["cover"], d["lines"], d["pairs"])
+    headline(p, d["cover"], d["lines"], d["pairs"], d["coupled"])
     spectra(p, d)
     positions(p, d)
     profiles(p, d)
@@ -599,7 +619,7 @@ def draw(canvas, d, runs):
     p.text(
         PAD + 52,
         1320,
-        "回顾性验证。黑色为实验，青色为 atomx 或联合计算，橙色与紫色为外码或文献理论。分图中的蓝色为内部方案。XPS 使用 PySCF，新增组解收缩重原子 s 轨道。第 35–38 页给出本轮对照和未过项。",
+        "回顾性验证。黑色为实验，青色为 atomx 或联合计算，橙色与紫色为外码或文献理论。分图中的蓝色为内部方案。XPS 使用 PySCF，新增组解收缩重原子 s 轨道。第 39–42 页给出本轮对照和未过项。",
         12,
         GREY,
     )
@@ -619,17 +639,18 @@ def draw(canvas, d, runs):
         ("分图数值与样本顺序", "spectra_atlas/evidence.json"),
         ("39 项清单", "spectra_atlas/overview.json"),
         ("实验数据库", "experimental_spectra/README.md"),
-        ("Kα 复核", "nist_causal/hg_pair.md"),
-        ("Cu 归因", "spectra_atlas/cu_pair.md"),
+        ("Kα 双孔", "nist_causal/ka_response.md"),
+        ("Fe XVII", "spectra_atlas/reference_set.md"),
+        ("Cu 归因", "spectra_atlas/cu_bound.md"),
         ("独立 Si", "spectra_atlas/si_pair.md"),
-        ("Ce 双带", "branch_physics/ce_pair.md"),
+        ("Ce 双带", "branch_physics/ce_modes2.md"),
         ("散射与跃迁", "systematic_xray_2026_10_02/README.md"),
     ]:
         x = p.link(x, 1365, name, path)
     p.text(
         W - PAD,
         1365,
-        "ATOMX     /     EXPERIMENT   +   THEORY     ·     01 / 38",
+        "ATOMX     /     EXPERIMENT   +   THEORY     ·     01 / 42",
         11,
         GREY,
         True,
