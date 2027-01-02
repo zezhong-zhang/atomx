@@ -166,7 +166,7 @@ class Chart:
         self.p.text(self.x, self.y + 218, context, 11.5, GREY, limit=WIDTH)
 
 
-def headline(p, z, lines, pairs, coupled):
+def headline(p, z, lines, pairs, coupled, updates):
     p.rect(0, 0, W, 91, NAVY)
     p.rect(PAD, 25, 6, 40, "#68D4BE")
     p.text(PAD + 19, 54, "atomx    /    全谱实验偏差与领域代码对照", 30, WHITE, True)
@@ -178,12 +178,12 @@ def headline(p, z, lines, pairs, coupled):
         "#C4DADC",
     )
     p.text(
-        W - PAD, 42, "01   /   42     ·     2027.01.02", 13, "#96DDD1", True, "right"
+        W - PAD, 42, "01   /   47     ·     2027.01.02", 13, "#96DDD1", True, "right"
     )
     p.text(
         W - PAD,
         72,
-        "Kα 保留逐孔磁响应。双孔场减小最大偏差，提高平均误差。详见第 39–42 页。",
+        "Kα 保留逐孔磁响应。非对角双孔耦合只部分改善 Hg 劈裂。详见第 43–47 页。",
         13,
         WHITE,
         align="right",
@@ -227,13 +227,13 @@ def headline(p, z, lines, pairs, coupled):
             f"旧 {ka['C+B']['mae_eV']:.3f}    NIST {ka['theory']['mae_eV']:.3f}    FAC {ka['fac']['mae_eV']:.3f}",
         )
     )
-    fe = coupled["fe"]
+    fe = updates["fe"]
     items.append(
         (
-            "Fe XVII   /   新增 8 线",
-            f"{fe['bq5']['mae']:.3f}",
+            "Fe XVII   /   8 线含双激发",
+            f"{fe['d4']['mae']:.3f}",
             "MAE / eV",
-            f"FAC 弛豫 {fe['facfr5']['mae']:.3f}    FAC-MBPT {fe['mbpt']['mae']:.3f}",
+            f"FAC 冻结 {fe['facd4']['mae']:.3f}    FAC-MBPT {coupled['fe']['mbpt']['mae']:.3f}",
         )
     )
     p.rect(0, 91, W, 105, PALE)
@@ -339,7 +339,7 @@ def positions(p, d):
             ka = d["pairs"]["ka"]
             legend = [
                 ("atomx 磁响应", AX),
-                ("双孔场", CTRL),
+                ("耦合双孔", CTRL),
                 ("NIST Theory", REF),
                 ("FAC 单组态", VIOLET),
             ]
@@ -348,7 +348,7 @@ def positions(p, d):
                 (
                     [
                         v[b]
-                        for v in d["coupled"]["ka"]["errors_eV"]["ion"].values()
+                        for v in d["propagate"]["ka"]["errors_eV"]["channel"].values()
                         for b in ("KL2", "KL3")
                     ],
                     CTRL,
@@ -375,7 +375,7 @@ def positions(p, d):
         lead = f"RMSE {main['rmse']:.3f} eV，最大绝对偏差 {main['max_abs']:.3f} eV"
         if key == "ka":
             lead = f"左 KL₂，右 KL₃。磁响应 {ka['wins']}/{n} 线比 NIST 理论更接近实测"
-            note = f"双孔场 MAE {d['coupled']['ka']['summary']['ion']['mae_eV']:.3f} eV。Ca 改善，Hg 劈裂仍偏大。"
+            note = f"耦合双孔 MAE {d['propagate']['ka']['summary']['channel']['mae_eV']:.3f} eV。Hg 劈裂仍偏大。"
         elif key == "xps16":
             note = f"优于 SCAN {row['wins']}/{n}，优于 evGW₀ {row['evGW0']['wins']}/{n}。两项均为文献值。"
         else:
@@ -544,7 +544,7 @@ def additional(p, d):
         [
             (
                 "Fe XVII  ·  3C/3D",
-                f"实测 {f['measured']:.2f}   n≤5 {d['coupled']['fe']['bq5']['ratio']:.3f}   Kühn 理论 {f['paper']:.2f}",
+                f"实测 {f['measured']:.2f}   n≤4 双激发 {d['propagate']['fe']['d4']['ratio']:.3f}   Kühn 理论 {f['paper']:.2f}",
             ),
             ("Ne⁷⁺  ·  Kα", "q/r 偏低 8.90/13.88 meV，理论低 1.9/8.6"),
             ("类氦  ·  Ti、Fe", "4 线 MAE 0.1984 eV，Artemyev 0.1903"),
@@ -601,7 +601,7 @@ def draw(canvas, d, runs):
     canvas.bookmarkPage("1")
     canvas.addOutlineEntry("全谱实验偏差与领域代码对照", "1")
     p = Plate(canvas, runs)
-    headline(p, d["cover"], d["lines"], d["pairs"], d["coupled"])
+    headline(p, d["cover"], d["lines"], d["pairs"], d["coupled"], d["propagate"])
     spectra(p, d)
     positions(p, d)
     profiles(p, d)
@@ -619,7 +619,7 @@ def draw(canvas, d, runs):
     p.text(
         PAD + 52,
         1320,
-        "回顾性验证。黑色为实验，青色为 atomx 或联合计算，橙色与紫色为外码或文献理论。分图中的蓝色为内部方案。XPS 使用 PySCF，新增组解收缩重原子 s 轨道。第 39–42 页给出本轮对照和未过项。",
+        "回顾性验证。黑色为实验，青色为 atomx 或联合计算，橙色与紫色为外码或文献理论。分图中的蓝色为内部方案。XPS 使用 PySCF，新增组解收缩重原子 s 轨道。第 43–47 页给出本轮对照和未过项。",
         12,
         GREY,
     )
@@ -639,18 +639,20 @@ def draw(canvas, d, runs):
         ("分图数值与样本顺序", "spectra_atlas/evidence.json"),
         ("39 项清单", "spectra_atlas/overview.json"),
         ("实验数据库", "experimental_spectra/README.md"),
-        ("Kα 双孔", "nist_causal/ka_response.md"),
-        ("Fe XVII", "spectra_atlas/reference_set.md"),
-        ("Cu 归因", "spectra_atlas/cu_bound.md"),
+        ("Kα 双孔", "nist_causal/ka_mix.md"),
+        ("Fe XVII", "spectra_atlas/fe_double.md"),
+        ("Cu 归因", "spectra_atlas/cu_path.md"),
         ("独立 Si", "spectra_atlas/si_pair.md"),
         ("Ce 双带", "branch_physics/ce_modes2.md"),
+        ("EFG 位移", "branch_physics/ce_efg.md"),
+        ("全程计时", "spectra_atlas/fe_fast.md"),
         ("散射与跃迁", "systematic_xray_2026_10_02/README.md"),
     ]:
         x = p.link(x, 1365, name, path)
     p.text(
         W - PAD,
         1365,
-        "ATOMX     /     EXPERIMENT   +   THEORY     ·     01 / 42",
+        "ATOMX     /     EXPERIMENT   +   THEORY     ·     01 / 47",
         11,
         GREY,
         True,

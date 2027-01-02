@@ -411,7 +411,8 @@ class VariationalCSFSolver:
                  grid_hi=None, grid_he=None, grid_hmax=None,
                  variational_projector="nuclear",
                  orbital_preconditioner="spectral", shooting_space=None,
-                 max_determinants=None, state_average=None):
+                 max_determinants=None, state_average=None,
+                 exchange_contraction="standard"):
         self.Z = Z
         self.csfs = csfs
         self.n_csf = len(csfs)
@@ -490,6 +491,13 @@ class VariationalCSFSolver:
                 f"(got {radial_optimization!r})"
             )
         self.radial_optimization = radial_optimization
+        if exchange_contraction not in ("standard", "orbital"):
+            raise ValueError("exchange_contraction must be 'standard' or 'orbital'")
+        if exchange_contraction == "orbital" and (
+                radial_optimization != "fac_frozen" or engine != "bspline"
+                or per_block_orbital_sets):
+            raise ValueError("orbital exchange requires shared fac_frozen B-splines")
+        self.exchange_contraction = exchange_contraction
         from atomx.physics.csf.state_average import CIChargeStateAverage, CIStateAverage
         if state_average is not None:
             if not isinstance(state_average, (CIStateAverage, CIChargeStateAverage)):
@@ -1075,6 +1083,7 @@ class VariationalCSFSolver:
                 ns=self.ns, ks=self.ks,
                 kinetic_balance=self.initializer_kinetic_balance,
                 exchange=exchange_model,
+                exchange_contraction=self.exchange_contraction,
                 include_breit=False, include_qed=False,
                 nuclear=self.nuclear,
                 starting_potential=(self.starting_potential
@@ -1131,15 +1140,25 @@ class VariationalCSFSolver:
             # functional, or the CI total drifts from the DHF total on
             # identical orbitals (74 Ha at Z=82 with the old
             # point-nucleus + Y^k-quadrature kernel).
-            ci_res = ci_solve(
-                self.csfs, orbitals_dict, self.orbital_basis,
-                dhf.bsp_data, self.Z, dhf.ns,
-                nuclear_potential=dhf._nuclear_potential,
-                convol_cache=getattr(dhf, "_convol_cache", None),
-                include_breit=self._breit_in_ci,
-                breit_orbital_energies=self.breit_orbital_energies,
-                max_determinants=self.max_determinants,
-            )
+            if (self.exchange_contraction == "orbital" and self._breit_in_ci
+                    and self.breit_orbital_energies is None):
+                from atomx.methods.csf.frozen import solve_static
+                ci_res = solve_static(
+                    self.csfs, orbitals_dict, dhf.bsp_data, self.Z, dhf.ns,
+                    nuclear_potential=dhf._nuclear_potential,
+                    convol_cache=getattr(dhf, "_convol_cache", None),
+                    max_determinants=self.max_determinants,
+                )
+            else:
+                ci_res = ci_solve(
+                    self.csfs, orbitals_dict, self.orbital_basis,
+                    dhf.bsp_data, self.Z, dhf.ns,
+                    nuclear_potential=dhf._nuclear_potential,
+                    convol_cache=getattr(dhf, "_convol_cache", None),
+                    include_breit=self._breit_in_ci,
+                    breit_orbital_energies=self.breit_orbital_energies,
+                    max_determinants=self.max_determinants,
+                )
             # Reporting-only companion solve (no Breit); see the
             # shooting branch above.
             dc_ci_kwargs = dict(
@@ -1492,6 +1511,11 @@ class VariationalCSFSolver:
         from atomx.calculation_spec import resolved_solver_spec
         controls = dict(max_iter=max_iter, scf_tolerance=scf_tol, ci_tolerance=ci_tol,
                         scf_max_iter=scf_max_iter, orbital_tolerance=orbital_tolerance)
+        if self.exchange_contraction != "standard":
+            controls.update(exchange_contraction=self.exchange_contraction,
+                            scalar_contraction="shared-rank-zero")
+            if self._breit_in_ci and self.breit_orbital_energies is None:
+                controls.update(ci_assembly="static-pair-blocks")
         if dhf is not None:
             controls.update(kinetic_balance=dhf.kinetic_balance,
                             basis_orders=(dhf.bsp_data['ksp'], dhf.bsp_data['ksq']))
@@ -1632,7 +1656,7 @@ class VariationalCSFSolver:
         keys = tuple(sorted(orbitals_dict))
         orbitals = [(p[i0:], q[i0:], key[1])
                     for key in keys for p, q in [orbitals_dict[key]]]
-        result = {}
+        radials = {}
         potentials = {}
         if stack.include_vp:
             potentials["E_VP"] = lambda r: uehling_potential(r, self.Z)
@@ -1640,16 +1664,17 @@ class VariationalCSFSolver:
             from atomx.corrections.qedmod.flambaum_ginges import V_wichmann_kroll
             potentials["E_WK"] = lambda r: V_wichmann_kroll(r, self.Z)
         for name, potential in potentials.items():
-            radial = short_range_radial_matrix(orbitals, corr_data, potential)
-            result[name] = scalar_one_body_expectations(self.csfs, mixing, keys, radial)
+            radials[name] = short_range_radial_matrix(orbitals, corr_data, potential)
         if stack.se_backend is not None:
-            radial = self_energy_radial_matrix(
+            radials["E_SE"] = self_energy_radial_matrix(
                 [(p, q, kappa, Subshell(n, kappa, 1.).label)
                  for (n, kappa), (p, q, _) in zip(keys, orbitals, strict=True)],
                 self.Z, corr_data, method=stack.se_backend)
-            result["E_SE"] = scalar_one_body_expectations(
-                self.csfs, mixing, keys, radial)
-        return result
+        if self.exchange_contraction == "orbital":
+            from atomx.physics.csf.scalar_batch import scalar_expectations
+            return scalar_expectations(self.csfs, mixing, keys, radials)
+        return {name: scalar_one_body_expectations(self.csfs, mixing, keys, radial)
+                for name, radial in radials.items()}
 
     def _qed_state_shifts(self, *, mixing, orbitals_dict, corr_data, i0):
         """Sum the separately inspectable first-order QED components."""

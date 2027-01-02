@@ -360,3 +360,31 @@ def test_coupled_panels_retain_controlled_timings_and_failed_gates():
         assert 1 < (a + e) / (b + c) < 10
     a, b, c, e = new["ce_wall"]
     assert (a + e) / (b + c) > 10  # optical step with solved electronic input only
+
+
+def test_propagation_controls_and_homepage():
+    d = evidence.read("spectra_atlas/evidence.json")["data"]
+    r = evidence.propagate.summary()
+    assert json.loads(json.dumps(r)) == d["propagate"]
+    k = r["ka"]
+    assert k["wins"] == {"ion": 20, "free": 7, "theory": 13}
+    assert k["passes"] == {"free": False, "ion": False, "theory": False, "grid": True}
+    fe = r["fe"]
+    assert fe["s"]["mae"] > fe["d4"]["mae"] > fe["facd4"]["mae"]
+    assert fe["s"]["ratio"] > fe["d4"]["ratio"] > 3.51
+    assert len(r["cu"]) == 17
+    assert r["cu"]["293"]["mid5"]["by_q"][0] > r["intersection"] > 0
+    assert r["cu"]["aps92_derivative"]["high"]["by_q"][0] < 0
+    ce = r["ce"]
+    assert len(ce["clock"]["wall_s"]) == 17
+    assert ce["thermal"]["observed"][0] == d["cover"]["ce"]["thermal"]["measured"][0]
+    for sample in ce["samples"].values():
+        assert not sample["independent"]["scores"]["screened"]["both"]
+        assert sample["coarse"]["hessian_relative_change"] > 0.09
+    for q in r["speed"].values():
+        a, b, c, e = q["wall"]
+        assert q["controlled"] and 1 < (a + e) / (b + c) < 10
+        np.testing.assert_allclose(q["ratios"], [a / b, e / c, (a + e) / (b + c)])
+    view = (evidence.HERE / "index.html").read_text()
+    assert "47 页矢量报告" in view
+    assert f"{fe['d4']['mae']:.3f} eV" in view

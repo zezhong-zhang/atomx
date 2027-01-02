@@ -368,6 +368,11 @@ class Correlation:
         and optimises only the CI coefficients (FAC-style, cheap);
         ``"fac_frozen_local"`` is the same with the local-exchange radial
         flavour.  B-spline engine only.
+    exchange_contraction : {"standard", "orbital"}
+        Opt in to factored exchange on the common fac_frozen B-spline
+        field. The orbital route also shares scalar QED contractions
+        and builds static Breit CI one symmetry block at a time. Retains
+        all nonzero sources and changes summation order.
     j_resolved_csfs : bool
         Enumerate the jj-CSFs configuration by configuration instead of
         the default m-scheme/fast grouping, so each J block carries its
@@ -403,6 +408,7 @@ class Correlation:
     orbital_preconditioner: str = "spectral"
     max_determinants: Optional[int] = None
     state_average: object = None
+    exchange_contraction: str = "standard"
 
     def __post_init__(self):
         if self.state_average is not None:
@@ -414,6 +420,11 @@ class Correlation:
                 raise TypeError('state_average must be CIStateAverage, CIChargeStateAverage or None')
             if self.radial_optimization != 'mcdhf' or self.per_block_orbital_sets:
                 raise ValueError('CI state averaging requires shared MCDHF optimization')
+        if self.exchange_contraction not in ("standard", "orbital"):
+            raise ValueError("exchange_contraction must be 'standard' or 'orbital'")
+        if self.exchange_contraction == "orbital" and (
+                self.radial_optimization != "fac_frozen" or self.per_block_orbital_sets):
+            raise ValueError("orbital exchange requires shared fac_frozen B-splines")
         if self.orbital_preconditioner not in ("spectral", "shooting"):
             raise ValueError("orbital_preconditioner must be 'spectral' or 'shooting'")
         if self.orbital_preconditioner == "shooting" and self.radial_optimization != "mcdhf":

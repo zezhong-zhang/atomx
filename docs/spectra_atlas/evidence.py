@@ -12,7 +12,16 @@ import numpy as np
 from docs.branch_physics import rixs_n2
 from docs.gw_feedback import feedback
 from docs.non_xas import compare
-from docs.spectra_atlas import build, coupled, cu_pair, lines, loss, overview, pairs
+from docs.spectra_atlas import (
+    build,
+    coupled,
+    cu_pair,
+    lines,
+    loss,
+    overview,
+    pairs,
+    propagate,
+)
 from docs.spectra_tier2.satellites import figure
 from scripts.experimental_spectra import records
 
@@ -137,6 +146,7 @@ def evidence():
         cover=cover,
         pairs=pairs.summary(cover, baseline),
         coupled=coupled.summary(cover, baseline),
+        propagate=propagate.summary(),
         lines=baseline,
         losses=loss.summary(),
         cohort=original["matched_ids"],
@@ -158,6 +168,7 @@ def inputs():
         *overview.SOURCES,
         *pairs.SOURCES,
         *coupled.SOURCES,
+        *propagate.SOURCES,
         *lines.SOURCES,
         *loss.SOURCES,
         "spectra_atlas/overview.json",

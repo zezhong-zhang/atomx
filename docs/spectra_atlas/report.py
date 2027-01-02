@@ -125,7 +125,7 @@ def finish(n, *links):
     if x > 572:
         raise ValueError("sources overflow")
     txt(40, 818, "ATOMX     /     SPECTROSCOPY     +     EXPERIMENT", 7.7, GREY, True)
-    txt(555, 818, f"{n:02}    /    42", 8, INK, True, "right")
+    txt(555, 818, f"{n:02}    /    47", 8, INK, True, "right")
     c.showPage()
 
 
@@ -3847,6 +3847,399 @@ def iron_panel(d):
     )
 
 
+def propagation_pages(d):
+    updates = d["propagate"]
+    k = updates["ka"]
+    begin(
+        43,
+        "Kα   /   非对角双孔耦合",
+        "靶态混合缩小 Hg 劈裂偏差，重心仍偏低",
+        "12 元素、24 条 NIST Direct 实验线。K、L₂、L₃ 使用同一套中间态，按理论减实验逐线比较。",
+    )
+    sub(163, "双孔靶与出射电子场", "前三列为绝对误差统计   /   eV")
+    table(
+        179,
+        [143, 79, 85, 99, 109],
+        ["模型", "线位 MAE", "最大偏差", "重心 MAE", "Hg 劈裂差"],
+        [
+            [
+                name,
+                *[
+                    f"{k['summary'][a][m]:.4f}"
+                    for m in ("mae_eV", "max_eV", "centroid_mae_eV")
+                ],
+                f"{k['errors_eV'][a]['Hg']['splitting']:+.4f}",
+            ]
+            for name, a in (
+                ("逐孔磁响应 · 主表", "free"),
+                ("中性场 · 对角阈值", "threshold"),
+                ("中性场 · 完整靶", "ladder"),
+                ("带电场 · 对角靶", "ion"),
+                ("带电场 · 本征靶", "channel"),
+                ("NIST Theory", "theory"),
+            )
+        ],
+        24,
+        em=(1,),
+    )
+    lines(
+        375,
+        "在每个角动量与宇称块中，连同零源坐标一起对角化反对称双孔矩阵。阈值和带符号源同时旋转。",
+        "带电场按靶本征态的孔占据构造，直接项和非局域交换均保留。不同靶之间的出射场非对角项仍缺失。",
+    )
+    sub(439, "带电场本征靶的有符号残差", "单位 eV   /   重心按 1 比 2 加权")
+    table(
+        455,
+        [105, 103, 103, 103, 101],
+        ["元素", "KL₂", "KL₃", "重心", "劈裂"],
+        [
+            [
+                name,
+                *[
+                    f"{k['errors_eV']['channel'][name][m]:+.5f}"
+                    for m in ("KL2", "KL3", "centroid", "splitting")
+                ],
+            ]
+            for name in ("Ca", "Ba", "Yb", "Hg")
+        ],
+        23,
+        em=(4,),
+    )
+    lines(
+        596,
+        "相对逐对带电场，20 条线更准。Hg 的 KL₂ 绝对误差却增加约 4 meV。与逐孔主表相比仅 7 条更准。",
+        "径向网格由 160 扩至 200，线位、重心和劈裂最大变动约 1.61 meV。该数值只衡量网格敏感性。",
+        f"每个网格 20,686 个通道共享 15,718 次分解。两网格用时 {updates['ka_wall']:.2f} s，复用既有逐孔和双虚态账目。",
+    )
+    takeaway(
+        687,
+        "保留逐孔磁响应作为首页主结果",
+        "本征靶的平均误差小于 NIST Theory，但最大误差更大。三项判据尚未同时满足。",
+    )
+    finish(
+        43,
+        ("双孔靶与原始误差", NOW + "nist_causal/ka_mix.md"),
+        ("逐孔磁响应", NOW + "nist_causal/hg_pair.md"),
+        (
+            "NIST Direct",
+            "https://physics.nist.gov/PhysRefData/XrayTrans/Html/experimental.html",
+        ),
+    )
+
+    fe = updates["fe"]
+    m = fe["d4"]
+    exp = d["coupled"]["fe_exp"]
+    begin(
+        44,
+        "Fe XVII   /   关联与光学算符",
+        "双激发将八线平均误差降低 57%",
+        "共同 n ≤ 4 径向轨道，冻结 1s。基态与上态一并扩展，光子频率由两态能量差给出。",
+    )
+    sub(163, "理论减实验", "Shah 等表 1   /   单位 eV   /   冻结 FAC 为本地重算")
+    table(
+        179,
+        [58, 88, 85, 90, 99, 95],
+        ["谱线", "实测", "单激发", "含双激发", "FAC 同空间", "FAC-MBPT"],
+        [
+            [
+                name,
+                f"{exp['exp_eV'][i]:.3f}",
+                *[
+                    f"{q['signed'][i]:+.3f}"
+                    for q in (fe["s"], m, fe["facd4"], d["coupled"]["fe"]["mbpt"])
+                ],
+            ]
+            for i, name in enumerate(exp["ids"])
+        ]
+        + [
+            [
+                "MAE",
+                "",
+                *[
+                    f"{q['mae']:.3f}"
+                    for q in (fe["s"], m, fe["facd4"], d["coupled"]["fe"]["mbpt"])
+                ],
+            ]
+        ],
+        22,
+        em=(3,),
+    )
+    lines(
+        424,
+        f"基态降低 {abs(m['ground_shift']):.3f} eV。3A、3B 仍贡献八线绝对误差之和的 {sum(m['signed'][4:6]) / (8 * m['mae']):.1%}。FAC-MBPT 取文献表值。",
+        "增加两个 n = 4 电子的组态后，4D 和 4C 改善，其余六线退化。上态的关联空间仍需平衡。",
+    )
+    sub(485, "有限波长 E1 的四个相干分块", "3C/3D 实测 3.51   /   同文理论 3.55")
+    table(
+        501,
+        [140, 95, 93, 94, 93],
+        ["两态空间", "仅 PP", "长度规范", "速度规范", "FAC 长度"],
+        [
+            [
+                name,
+                f"{fe[a]['bare_ratio']:.5f}",
+                f"{fe[a]['ratio']:.5f}",
+                f"{fe[a]['velocity_ratio']:.5f}",
+                f"{fe['fac' + a]['ratio']:.5f}",
+            ]
+            for name, a in (
+                ("单激发", "s"),
+                ("加 3² 与 3¹4¹", "d34"),
+                ("再加 4²", "d4"),
+            )
+        ],
+        23,
+        em=(2,),
+    )
+    lines(
+        616,
+        "P 含基态组态和单激发，Q 含双激发。对 PP、PQ、QP、QQ 先加振幅再平方。磁量子数表象独立复核。",
+        "相对仅保留 PP 的同一组本征矢，3C 和 3D 的强度各降约 1.8%，相除后大体抵消。",
+        "两规范的强度比虽接近，单线速率仍相差约 2.5%。两码组态范围相同，中心场与辐射实现不同。",
+    )
+    takeaway(
+        687,
+        "3C/3D 的改善主要来自态混合，实验偏差仍有约 7.4%",
+        "当前未覆盖三激发、1s 关联和更高径向轨道。能量和强度均未达到文献精度。",
+    )
+    finish(
+        44,
+        ("Shah 等 · CC BY 4.0", DOI + "10.3847/1538-4357/ad454b"),
+        ("Kühn 等", DOI + "10.1103/PhysRevLett.129.245001"),
+        ("能级与相干分块", NOW + "spectra_atlas/fe_double.md"),
+    )
+
+    cu = updates["cu"]
+    begin(
+        45,
+        "Cu K 边   /   损失与路径",
+        "低动量损失在两个实验窗口的作用相反",
+        "沿用原有 17 项观测与有符号振荡。对每组内禀事件率的对数求导，保持实验、传播与温度不变。",
+    )
+    sub(163, "增加各动量组损失时，残差 R 如何变化", "正值使 R 上升   /   波数单位 Å⁻¹")
+    cases = [
+        ("293 K  全窗", "293", "full"),
+        ("293 K  3–5", "293", "low"),
+        ("293 K  5–7", "293", "mid5"),
+        ("293 K  7–9", "293", "high"),
+        ("APS #92  7–9", "aps92_derivative", "high"),
+        ("NSLS #91  7–9", "nsls91_derivative", "high"),
+    ]
+    table(
+        179,
+        [135, 89, 110, 89, 92],
+        ["样品与窗口", "q < kF", "kF 至 2kF", "q > 2kF", "合计"],
+        [
+            [name, *[f"{x:+.5f}" for x in (*cu[a][b]["by_q"], cu[a][b]["total"])]]
+            for name, a, b in cases
+        ],
+        24,
+        em=(1,),
+    )
+    lines(
+        371,
+        "在每个极点、每个能量箱内拆分动量。复合泊松卷积对阈值以上的可用概率归一，分母也参与求导。",
+        "导数与直接微扰后重算的最大差小于 7.42 × 10⁻¹¹。两条 XASLIB 箔谱采用导数零点。",
+    )
+    sub(435, "同一导数按返回路径重新分解", "每一列都与完整残差做内积")
+    table(
+        451,
+        [135, 91, 97, 97, 95],
+        ["样品与窗口", "最近邻", "其余八壳", "高阶等余项", "低 k 节点"],
+        [[name, *[f"{x:+.5f}" for x in cu[a][b]["paths"]]] for name, a, b in cases[2:]],
+        23,
+        em=(1,),
+    )
+    lines(
+        592,
+        f"293 K 中段的低动量与最近邻两列共有 {updates['intersection']:+.5f}，不能把两者相加。分解保留各路径间干涉。",
+        "按输入样条节点分离 176 条往返路径。低于 3 Å⁻¹ 的节点完整保留。损失映射作用后再乘 k²。",
+        f"离线重放用时 {updates['cu_wall']:.2f} s，含电子输入读取、返回路径与差分，不含电子结构和全阶传播求解。",
+    )
+    takeaway(
+        687,
+        "293 K 全窗 R 仍为 0.0824，附加同一损失核的 FEFF10 为 0.0642",
+        "导数用于定位误差。没有据此拟合强度，路径依赖外禀自能与内外禀干涉仍待求解。",
+    )
+    finish(
+        45,
+        ("动量与路径分项", NOW + "spectra_atlas/cu_path.md"),
+        ("同核协议", NOW + "spectra_atlas/cu_pair.md"),
+        ("Kuzmin · CC BY 4.0", DOI + "10.5281/zenodo.15127434"),
+    )
+
+    ce = updates["ce"]
+    samples = ce["samples"]
+    film = samples["film"]
+    efg = samples["paterek"]
+    cases = [
+        ("薄膜", film),
+        ("EFG", efg),
+        ("EFG + 反位 A", ce["defects"]["antisite_a"]),
+        ("EFG + 反位 B", ce["defects"]["antisite_b"]),
+    ]
+    begin(
+        46,
+        "Ce:YAG   /   独立位移与缺陷",
+        "两种样品的第一带只分开约 7 cm⁻¹",
+        "两种样品各自计算两个方向的一阶导数、对角曲率与四角混合曲率。缺陷只作冻结结构对照。",
+    )
+    sub(163, "295 K 双带峰位与相对实验的误差", "峰位、间距误差单位 cm⁻¹")
+    rows = []
+    for label, case in cases:
+        s = case["independent"]["scores"]["screened"]
+        rows.append(
+            [
+                label,
+                *[f"{v:.1f}" for v in s["peaks_cm1"]],
+                *[f"{v:+.3%}" for v in s["relative"]],
+                f"{s['spacing_error_cm1']:+.1f}",
+            ]
+        )
+    table(
+        179,
+        [110, 84, 84, 77, 77, 83],
+        ["样品", "第一带", "第二带", "第一带差", "第二带差", "间距差"],
+        rows,
+        25,
+        em=(3,),
+    )
+    obs = efg["observed_cm1"][0] - film["observed_cm1"][0]
+    lines(
+        331,
+        f"第一带实测相差 {obs:.2f} cm⁻¹。独立位移计算的双模梯度相对变化为 {ce['gradient_relative_change']:.3%}，第二带偏差较小。",
+        "由中心、四个轴向点和四个角点重建 EFG 响应。中心诱导偶极随态旋转，未重算每个位移的动态屏蔽。",
+        "两组 Y 与 Al 反位仅在投影空间改变离子势，沿用母体曲率。缺陷几何和浓度未经样品测定。",
+    )
+    sub(
+        401,
+        "变温吸收比   /   340 nm 与 460 nm",
+        "独立陶瓷实验   ·   不用于拟合反位占比",
+    )
+    t = ce["thermal"]
+    table(
+        417,
+        [165, 108, 113, 129],
+        ["响应来源", "123 K", "473 K", "低温值 / 实测"],
+        [
+            [
+                name,
+                *[f"{t[a]['ratio'][i]:.5f}" for i in (0, -1)],
+                f"{t[a]['ratio'][0] / t['observed'][0]:.1%}",
+            ]
+            for name, a in (
+                ("膜 · 含动态偶极导数", "complete"),
+                ("膜 · 中心屏蔽", "screened"),
+                ("EFG · 中心屏蔽", "paterek"),
+                ("EFG + 反位 A", "antisite_a"),
+                ("EFG + 反位 B", "antisite_b"),
+            )
+        ]
+        + [["陶瓷实测", *[f"{x:.5f}" for x in t["observed"]], "100%"]],
+        22,
+        em=(1,),
+    )
+    times = ce["clock"]["wall_s"]
+    lines(
+        597,
+        "变温陶瓷与室温双带来自不同样品。两组反位均提高了低温比值，仍不足实测的三分之一。",
+        f"EFG 17 个含基态电子结构任务分别耗时 {min(times):.1f} 至 {max(times):.1f} s。并发负载超过上限，不推算整链提速。",
+        "步长翻倍后 EFG 能隙斜率变动 0.012%，绝对曲率矩阵变动 9.13%，混合项变号。曲率尚未收敛。",
+    )
+    takeaway(
+        687,
+        "逐样品双带 1% 目标尚未通过",
+        "优先区分缺陷弛豫和位移屏蔽的贡献。需要样品的实测局域结构与相同位移上的动态响应。",
+    )
+    finish(
+        46,
+        ("位移与反位", NOW + "branch_physics/ce_efg.md"),
+        ("参考膜与变温", NOW + "branch_physics/ce_modes2.md"),
+        ("逐样品来源", NOW + "branch_physics/ce_samples.md"),
+    )
+
+    speed = updates["speed"]
+    begin(
+        47,
+        "性能   /   含基态的实测",
+        "从公共基态到 CI 和光学强度",
+        "Fe XVII，同一处理器逻辑核，数学库单线程。每次启动新进程，计入导入、求解、输出和进程退出。",
+    )
+    sub(163, "四次交替计时", "A 为原实现，B 为轨道交换与 Gaunt 复用   /   秒")
+    cases = [("89 个 CSF", speed["single"]), ("860 个 CSF", speed["double"])]
+    table(
+        179,
+        [122, 74, 74, 74, 74, 97],
+        ["规模", "A₁", "B₁", "B₂", "A₂", "合计比值"],
+        [
+            [
+                name,
+                *[f"{v:.2f}" for v in q["wall"]],
+                f"{q['ratios'][2]:.2f} 倍" if q["controlled"] else "负载超限",
+            ]
+            for name, q in cases
+        ],
+        27,
+        em=(5,),
+    )
+    lines(
+        286,
+        "两种规模都从同一 n ≤ 4 轨道清单出发。小空间计算全部基态吸收，大空间另含双激发与磁张量核验。",
+        "A、B 都只求本项所需的跃迁。沿用编译与文件系统缓存，首轮预热的高负载数据另列，不合并。",
+        "各阶段分别计时。合计比值按两次 A 的总时间除以两次 B 的总时间计算，不连乘各阶段的比值。",
+    )
+    sub(
+        361,
+        "同一计算内的时间与资源",
+        "阶段列为各自合计加速比   /   峰值为四次中的最大值",
+    )
+    table(
+        377,
+        [130, 69, 69, 72, 77, 98],
+        ["规模", "基态 DF", "CI", "CPU", "负载峰值", "RSS / MiB"],
+        [
+            [
+                name,
+                *[
+                    (f"{q[k][2]:.2f}" if q["controlled"] else "—")
+                    for k in ("df", "ci", "cpu")
+                ],
+                f"{q['peak']:.2f}",
+                f"{max(q['rss_MiB']):.1f}",
+            ]
+            for name, q in cases
+        ],
+        27,
+        em=(1, 2),
+    )
+    lines(
+        485,
+        "公共冻结场可显式选择逐轨道分解交换。静态 Gaunt 项按轨道分量对复用密度和径向势，缓存限于本次 CI。",
+        "逐对保留双向求积。真空极化与自能共享角系数，只跳过守恒律与占据禁止的连接。",
+        "每秒采样主机负载。起止或过程采样达到 16 即排除受控加速声明，保留原始墙钟。",
+    )
+    sub(562, "物理等价性", "对照旧实现   /   两规范保留符号")
+    a = speed["single"]
+    b = speed["double"]["d4_differences"]
+    lines(
+        589,
+        f"89 态最大本征能差 {a['states_Ha']:.2e} Ha，线位最大差 {a['max_line_difference'][0]:.2e} eV。逐根核对角动量与宇称。",
+        f"860 个 CSF 的基态差 {b[0]:.2e} Ha，14 条主导跃迁最大线位差 {b[1]:.2e} eV。",
+        f"长度和速度规范逐项比较四个有符号振幅块，最大差 {b[3]:.2e}。八条实验线的匹配身份不变。",
+    )
+    takeaway(
+        687,
+        "含基态分别加速 1.67 和 1.49 倍，尚未达到十倍",
+        "第 42 页对比全部能级对与仅求基态吸收。本页固定吸收任务，基线不同，不能将两个数字相乘。",
+    )
+    finish(
+        47,
+        ("交替计时与环境", NOW + "spectra_atlas/fe_fast.md"),
+        ("双激发求解", NOW + "spectra_atlas/fe_double.md"),
+        ("原基态吸收", NOW + "spectra_atlas/reference_set.md"),
+    )
+
+
 def main(path):
     global c
     d = load()
@@ -3896,6 +4289,7 @@ def main(path):
     copper_panel(d)
     modes_panel(d)
     iron_panel(d)
+    propagation_pages(d)
     c.save()
 
 

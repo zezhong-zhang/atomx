@@ -581,6 +581,7 @@ class Atom:
             correlation_spec.per_block_orbital_sets)
         self.radial_optimization = correlation_spec.radial_optimization
         self.orbital_preconditioner = correlation_spec.orbital_preconditioner
+        self.exchange_contraction = correlation_spec.exchange_contraction
         self.max_determinants = correlation_spec.max_determinants
         self.state_average = correlation_spec.state_average
         # Both flags are read only by the multi-configuration branch of
@@ -668,6 +669,9 @@ class Atom:
                 self._multi_config and self.engine == 'shooting'):
             raise ValueError('shooting_space requires explicit MCDHF with the shooting engine; use Sampling.n_grid for DF')
 
+        if self.exchange_contraction == "orbital" and (
+                not self._multi_config or self.engine != "bspline"):
+            raise ValueError("orbital exchange requires multi-configuration B-splines")
         if self.orbital_preconditioner == "shooting" and (
                 not self._multi_config or self.engine != "bspline"):
             raise ValueError("shooting orbital preconditioning requires explicit multi-configuration MCDHF with the B-spline engine")
@@ -872,6 +876,8 @@ class Atom:
                 max_iter = sampling.max_iter
 
         if method is not None:
+            if self.exchange_contraction != "standard":
+                raise ValueError("explicit method cannot honor the orbital exchange contraction")
             return self._solve_method(method, tol, max_iter, log=log,
                                       orbital_tolerance=orbital_tolerance)
 
@@ -949,6 +955,7 @@ class Atom:
                 per_block_orbital_sets=self.per_block_orbital_sets,
                 radial_optimization=self.radial_optimization,
                 orbital_preconditioner=self.orbital_preconditioner,
+                exchange_contraction=self.exchange_contraction,
                 max_determinants=self.max_determinants,
                 state_average=self.state_average,
                 engine=self.engine,
@@ -1392,6 +1399,8 @@ class Atom:
             parts.append(f"sampling={self._sampling.label}")
         if self.radial_optimization != "mcdhf":
             parts.append(f"radial={self.radial_optimization}")
+        if self.exchange_contraction != "standard":
+            parts.append(f"exchange_contraction={self.exchange_contraction}")
         if self.state_average is not None:
             parts.append(f"ci_state_average={self.state_average!r}")
         if self.j_resolved_csfs:
