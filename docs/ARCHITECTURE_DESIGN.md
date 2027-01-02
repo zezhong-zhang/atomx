@@ -304,6 +304,21 @@ certify resonance poles. See [capabilities](ARCHITECTURE_CAPABILITIES.md) and
 - NIST source rows and uncertainty fields remain source data. Matching and
   comparison must not rewrite them to improve a score.
 
+## Periodic transition sources
+
+[`contract_bloch_source`](../src/atomx/embedding/bloch_source.py) sums
+translated AO rows before contraction with Bloch kets. It returns
+`<source|T|n k>`, not its complex conjugate. Use the same cell convention
+for the rows and the states. For example, the absorption ket for a
+Hermitian operator needs the conjugate of this amplitude. No extra Bloch
+phase, occupation or metric factor is inserted. This leaves the choice
+of final-state propagator to the caller.
+
+For K points, R translations, S source channels, A orbitals and N states,
+the two contractions cost O(K S A (R + N)). The main intermediate has
+shape (K, S, A), independent of N and R. Block the k axis at the caller
+to bound its size; do not square separate cell contributions.
+
 ## Naming
 
 Names state what a module computes physically, so they stay true as methods improve.
