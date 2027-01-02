@@ -225,95 +225,15 @@ def graph(y, h, series, xt, yt, legend, xaxis, unit, markers=True):
 
 
 def overview(d):
-    n = 1
-    c.bookmarkPage("1")
-    c.addOutlineEntry("验收总览", "1")
-    box(0, 0, W, 257, DARK)
-    box(40, 36, 6, 18, "#57D5BD")
-    txt(54, 51, "atomx    /    RESEARCH  REPORT", 12, WHITE, True)
-    txt(555, 51, "2027.01.02     ·     01 — 34", 9, "#96CDC8", True, "right")
-    txt(40, 115, "谱学计算与实验的距离", 32, WHITE, True)
-    txt(41, 147, "从气相线位到晶体吸收、能损与散射谱", 15, "#B6DCD9")
-    txt(
-        41,
-        190,
-        "CeO₁₆ 的 45 组响应通过核验，EFG 第一带仍偏低。",
-        13,
-        WHITE,
-    )
-    txt(
-        41,
-        219,
-        "第 30–34 页   /   屏蔽自能、核响应、声子与无序、位移场复用",
-        10,
-        "#B6DCD9",
-    )
-    film = ce("dephase")["validation"]["film"]
-    ratio = film["stack"][1]["areas"]["ratio"]
-    for i, (v, label, note) in enumerate(
-        [
-            ("3 / 3", "Ce IV 气相线位", "三线相对误差均在 ±1% 内"),
-            (
-                f"{ratio:.3f} / {film['measured']['ratio']:.3f}",
-                "参考膜双带采样面积比",
-                "多模计算与实验，56 个采样位置",
-            ),
-            (
-                f"{max(ce('reuse')['ao_residual']):.2e}",
-                "PySCF 复核的最大残差",
-                "参考膜 · 两个时间方向与偶极浴",
-            ),
-        ]
-    ):
-        x = 40 + 176 * i
-        txt(x, 305, v, 20, TEAL if i == 0 else INK, True)
-        txt(x, 329, label, 10.5)
-        txt(x, 348, note, 8.5, GREY)
-    sub(386, "哪些结论有实验支持", "各项按原协议分别判断")
-    table(
-        402,
-        [118, 198, 199],
-        ["观测量", "已有证据", "限制与所在页"],
-        [
-            ["Ce:YAG 吸收", "仅参考膜的垂直双带达标", "跨样品与峰顶未通过   02–08、33"],
-            [
-                "L 边吸收谱形",
-                "19 条中 18 条 r 高于 OCEAN",
-                "逐谱对齐，金属 Cu 例外   09",
-            ],
-            [
-                "Cu K 边 EXAFS",
-                "高 k 窗较两套 FEFF 对照好",
-                "室温全窗落后于同核对照   09",
-            ],
-            [
-                "硅光学与电子能损",
-                "可比较绝对介电谱和损失峰距",
-                "权重、网格或全窗仍有限制   10",
-            ],
-            ["La 与 N₂ RIXS", "部分峰位或入口误差减小", "谱形同步退化   11"],
-            ["XPS 与 Kα 发射", "分子子集和原子劈裂有优势", "重心和强参照仍有差距   12"],
-            ["原子线与强场", "多组独立线位与强度已核对", "尚无跨体系领先证据   13–14"],
-        ],
-        h=27,
-        left=(0, 1, 2),
-    )
-    lines(
-        653,
-        "第 15–20 页保留前期计时及双模检验。本轮重算 Ce 光学，其他体系沿用各自的实验窗口及已有结果。",
-    )
-    takeaway(
-        691,
-        "阅读指标",
-        "r 为皮尔逊相关系数，越高越好。R 为残差平方和除以实验值平方和，MAE 为平均绝对误差，两者越低越好。",
-    )
-    finish(
-        n,
-        FORCES,
-        SOURCE,
-        ("实验谱数据库", NOW + "experimental_spectra/README.md"),
-        ("图表数据", NOW + "spectra_atlas/evidence.json"),
-    )
+    # Keep the large vector comparison and the following A4 details in a
+    # single PDF. The front page also renders as the standalone overview.
+    if __package__:
+        from . import poster
+    else:
+        import poster
+
+    poster.draw(c, d, runs)
+    c.setPageSize((W, H))
 
 
 def cerium(d, s):
@@ -1020,9 +940,10 @@ def condensed(d):
         9,
         ("L 边配对表", ARCHIVE + "spectra_atlas/matched.json"),
         (
-            "Newville · XASLIB #91 · CC0",
+            "Newville · 10 K",
             "https://www.xaslib.xrayabsorption.org/spectrum/91/",
         ),
+        ("Kuzmin · 293 K", DOI + "10.5281/zenodo.15127434"),
         ("铜箔同核控制", ARCHIVE + "spectra_tier2/satellites/feff_control.md"),
         SOURCE,
     )

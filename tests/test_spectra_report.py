@@ -249,3 +249,56 @@ def test_screening_thermal_and_fields_retain_distinct_endpoints():
     assert all(a < b for a, b in zip(new, old, strict=True))
     assert old[0] / old[1] < new[0] / new[1] < v["observed"]["endpoint_340_460"][0]
     assert ce("nucresp")["response"]["oracle_ov"] < 1e-10
+
+
+def test_front_page_uses_current_full_sample_and_frozen_foil():
+    from docs.spectra_atlas import lines, loss, overview
+
+    doc = evidence.read("spectra_atlas/evidence.json")
+    panels = doc["data"]
+    assert panels["cu_scan"] == "zenodo-15127434-293k"
+    assert (
+        panels["cover"]
+        == evidence.read("spectra_atlas/overview.json")
+        == overview.summary()
+    )
+    assert panels["lines"] == lines.summary()
+    assert panels["losses"] == loss.summary()
+    for k in ("poster", "lines", "loss", "overview"):
+        assert f"docs/spectra_atlas/{k}.py" in doc["sha256"]
+    assert [panels["lines"][key]["n"] for key in ("xps14", "xps16", "ka")] == [
+        14,
+        16,
+        24,
+    ]
+    assert panels["cover"]["edges"]["paired"] == panels["groups"][0]
+    np.testing.assert_allclose(
+        panels["losses"]["si"]["imag"]["series"][:2],
+        panels["si"][:2],
+        atol=6e-8,
+        rtol=0,
+    )
+    for name, film in panels["losses"]["la"]["films"].items():
+        np.testing.assert_allclose(
+            film["series"][:3], panels["la"][name][:3], atol=1e-7, rtol=0
+        )
+    for m, k in (("atomx", "candidate"), ("native", "feff"), ("kernel", "control")):
+        np.testing.assert_allclose(
+            panels["cover"]["cu"]["full"][m]["R293"],
+            panels["cu_score"][k]["R"],
+            rtol=0,
+            atol=1e-9,
+        )
+
+
+def test_front_page_link_and_high_resolution_copy():
+    from struct import unpack
+
+    png = evidence.HERE / "overview_zh.png"
+    data = png.read_bytes()
+    assert data.startswith(b"\x89PNG\r\n\x1a\n")
+    w, h = unpack(">II", data[16:24])
+    assert w == 4300 and h == 3445
+    page = (evidence.HERE / "index.html").read_text()
+    assert f'src="{png.name}"' in page
+    assert 'href="atomx_spectra_zh.pdf"' in page

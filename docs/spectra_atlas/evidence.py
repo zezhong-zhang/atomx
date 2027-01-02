@@ -12,8 +12,9 @@ import numpy as np
 from docs.branch_physics import rixs_n2
 from docs.gw_feedback import feedback
 from docs.non_xas import compare
-from docs.spectra_atlas import build
+from docs.spectra_atlas import build, lines, loss, overview
 from docs.spectra_tier2.satellites import figure
+from scripts.experimental_spectra import records
 
 HERE = Path(__file__).resolve().parent
 DOC = HERE.parent
@@ -35,6 +36,22 @@ def evidence():
         np.testing.assert_allclose(a["series"], b["series"], atol=2e-7, rtol=0)
     targets, curves, rows = figure.load()
     k = figure.K
+    # This panel shows the room-temperature foil. The independent XASLIB
+    # scan is a 10 K check, never a replacement for these observations.
+    (foil,) = (row for row in records() if row[0]["id"] == "zenodo-15127434-293k")
+    meta, k0, weighted = foil
+    if not (
+        meta["sha256"] == figure.val.foil.DIGEST
+        and meta["signal"] == "k²χ"
+        and meta["license"] == "CC-BY-4.0"
+        and np.all(np.diff(k0) > 0)
+        and k0[0] <= k[0]
+        and k[-1] <= k0[-1]
+    ):
+        raise ValueError("wrong room-temperature Cu source or units")
+    np.testing.assert_allclose(
+        np.interp(k, k0, weighted), targets["293"], rtol=0, atol=1e-12
+    )
     cu = [
         k,
         targets["293"],
@@ -105,12 +122,19 @@ def evidence():
     film = np.loadtxt(
         DOC / "branch_physics/ce_absorbance.csv", skiprows=1, delimiter=","
     )
+    cover = overview.summary()
+    if cover != read("spectra_atlas/overview.json"):
+        raise ValueError("changed record, score or linked source on the first page")
     return dict(
+        cover=cover,
+        lines=lines.summary(),
+        losses=loss.summary(),
         cohort=original["matched_ids"],
         groups=groups,
         edges=materials,
         cu=np.array(cu).tolist(),
         cu_score=rows["293"],
+        cu_scan=meta["id"],
         si=ordered.tolist(),
         la=traces,
         n2=profiles.tolist(),
@@ -120,6 +144,23 @@ def evidence():
 
 def inputs():
     files = [
+        *overview.SOURCES,
+        *lines.SOURCES,
+        *loss.SOURCES,
+        "spectra_atlas/overview.json",
+        "spectra_atlas/poster.py",
+        "spectra_atlas/lines.py",
+        "spectra_atlas/collect.py",
+        "non_xas/scan.py",
+        "non_xas/xps.py",
+        "non_xas/mesh.py",
+        "../scripts/experimental_sources/other.py",
+        "../scripts/experimental_sources/non_xas.py",
+        "../src/atomx/constants.py",
+        "gw_feedback/radial.md",
+        "test_audit/S4_remediation.md",
+        "branch_physics/chiroptical.md",
+        "scattering_spectrum_review_2026_09_24/results.json",
         "spectra_atlas/matched.json",
         "spectra_atlas/build.py",
         "spectra_atlas/evidence.py",
@@ -198,7 +239,8 @@ def inputs():
         "branch_physics/ce_dispatch12.json",
     ]
     return {
-        f"docs/{f}": hashlib.sha256((DOC / f).read_bytes()).hexdigest() for f in files
+        str(p.relative_to(DOC.parent)): hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in dict.fromkeys((DOC / f).resolve() for f in files)
     }
 
 

@@ -8,3 +8,32 @@
 - 工作量为 22 条 L 边原始观测与至多三种各 500 次一维位移评分、已有数表的配对和文档生成。单核，预估内存低于 1 GiB，无需重新执行上游电子结构。没有把非公开原始谱或未提交开发分支打包。
 
 Fe XVII 的 3C/3D 另跑原子求解。按 [Kühn 等 2022](https://doi.org/10.1103/PhysRevLett.129.245001) 设实验比值 3.51，统计与系统误差 0.02 和 0.07，同文理论 3.55(2)。检验旧 3.30–4.10 区间能否掩盖与实测的不符。逐项报告中心值偏差，误差平方和开方仅作独立假定下的尺度。按 d84ce140 的[七组态测试](../../tests/test_fe17_3c_3d_vs_bernitt2012.py)固定 Z=26、电荷 16、fac_frozen、无附加修正。只在 14.2–15.5 Å 取基态长度规范 E1 吸收最强两线，3C 能量较高，两者须为奇宇称 J=1、2p⁵3d 占主导。37 个 CSF，CPU 3 单线程，限 120 秒、地址空间 3 GiB。未收敛、身份含混或超限即停。结果见 [fe17.json](fe17.json)，复核脚本再核验两条线的组态权重。
+
+## 全谱总图与首页统计
+
+[单张图](overview_zh.png)是 [34 页矢量报告](atomx_spectra_zh.pdf)的第一页。[样本清单](overview.json)逐行标出 39 条历史记录的名称、来源、所属图组及原行摘要。14 条有同一实验上的参照、11 条有实验而缺匹配参照、9 条仅有代码检查、5 条待验。这是原表记录数。同一铜箔的不同窗口等会重复出现，后续新增的专题也没有回填这些历史计数。它们不能用作实验覆盖率或样本总数。
+
+总图以 `b0d8ee70` 的各专题为基线，保留原有实验协议和不利结果，没有重新拟合、平移或选择有利子集。SOTA 指各项注明的外部代码或已发表理论。图例中橙色和紫色注明比较对象。内部模型、共同输入的求解器复核及各自不同的实验不能贡献外码胜数。旧表中的五对 Kα、La 早期 TDA 等是历史版本。首页改用下表列出的较新完整样本。
+
+- ΔE = 理论 − 实验。同一组线位等权。均差为 ΔE 的算术平均，MAE 为绝对值的平均，RMSE 为平方平均的平方根。胜数只统计本方法绝对偏差严格较小的线，平局另存。[逐线记录](evidence.json)的 `data.lines` 给出 ID、带符号偏差、均差、MAE、RMSE、最大绝对差及逐项判断。图中的序号对应各自数组的顺序。
+- r 为 Pearson 相关。为让首页五个统计数同向，L 边采用配对扫描的平均 1 − r。R 为同窗残差平方和除以实验平方和，不开方。强度的处理取决于实验，不能据单独归一后的曲线判断绝对强度。统计不合并不同单位或方法。代表图中的样品数与统计的完整样品数分列。
+- [总图核验](overview.py)、[线位核验](lines.py)、[光谱核验](loss.py)产出的 `data.cover`、`data.lines`、`data.losses` 分别保留口径和结果。发布前按[重建步骤](README.md)核对输入指纹与画图数组。原始论文表、受限实验文件及 EELS 原信号不包含在总图数据中。
+
+|分图|实测与比较对象|图中的统计范围|
+|---|---|---|
+|01|[L 边原配对记录](matched.json)与 OCEAN、FEFF10|三方共同的 19 条，按归档顺序。代理谱与开发扫描仍在，另列 4 条 Kyushu TEY。|
+|02|[Kuzmin 293 K 铜箔](https://doi.org/10.5281/zenodo.15127434)，FEFF10|归档 `Cu/Cu_foil_293K_Cu_K-edge.dat` 和实验库 `zenodo-15127434-293k` 须有相同 SHA-256。直接插值已加权 k²χ 到 61 点。FEFF10 原生与附加同核分列，10 K 独立扫描另计。|
+|03|[Aspnes 与 Studna](https://doi.org/10.1103/PhysRevB.27.985) 的 [CC0 转录](../non_xas/optics.md)，atomx 加 ABACUS 与 exciting|46 个波长转能量，ε = (n + ik)²，同格 12³，固定展宽与无剪刀修正，同时保留 ε₁、ε₂ 和网格失败。|
+|04|[EELS DB 的两对实测](../non_xas/eels.md)|仅出评分。Cu 芯损和低损为 21635/21634，932.7 eV 锚定。hBN 为 21614/21611，5×5×2 纵向输入，首峰对齐 195 eV。蓝色列分别改用洛伦兹和独立粒子输入。|
+|05–06|[Golze 等 S1](https://doi.org/10.1021/acs.jpclett.9b03423.s001)、[Jana 与 Herbert S2](https://doi.org/10.1063/5.0134459)，evGW₀@PBE 和 SCAN ΔSCF|两组各 9 个分子，14 和 16 条 1s 线。采用各组原 PBE0 方案，新增组只解收缩非氢 s 轨道。参照 SCAN 使用全解收缩 def2-TZVP。复核两份本地附件可按[原表协议](../non_xas/scan.md)准备文件并运行 `PYTHONPATH=src:. .venv/bin/python -m docs.spectra_atlas.lines primary.pdf scan.pdf`。|
+|07|[NIST SRD 128](https://physics.nist.gov/PhysRefData/XrayTrans/Html/experimental.html) Direct 与同表 Theory|[12 元素磁项](../nist_causal/README.md)的 C+B 列。各元素按 KL₂、KL₃ 排列。Ne 合并峰不拆，未用单个元素的后续模型替换基线。|
+|08|[Ce IV 和晶体双带](../branch_physics/ce_reuse.md)|按跃迁标识 0→2、0→3、1→3 及膜、EFG 的两条带分别比较。垂直线和连续边带峰均有保留，不能将两种理论视图重复计入样本。|
+|09|[Siewierska 等](https://doi.org/10.5281/zenodo.17701942)，Fig_1_B.csv|四膜各 214 点，窗内面积归一，图示母相 LCO。保留原方案，附紧 4f 的退化结果。投影重心对拟合分量的偏差与同窗实验评分[分开](../nist_causal/la.md)。|
+|10|[Kjellsson 等 PRA 103 图 3 右板](https://doi.org/10.1103/PhysRevA.103.022812)|[无泵浦薄样](../branch_physics/rixs.md)，图示 401.75 eV，保留负点，各自峰高归一。均值涵盖六个入射能与 21 个峰窗。|
+|11–12|[Gorbenko 等图 3](https://doi.org/10.3390/ma16051869)、[本越伸二图 1](../branch_physics/ce_dephase.md)|参考膜与陶瓷为不同试样。膜按 10 μm 情景，窗内 36 点峰高归一显示，面积在原 56 个采样位置按波数窗弦线扣底。陶瓷仅报告可复核的比值。两带共享最低带 DFT 声子输入。|
+
+02、09、10、11 按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 标明来源并重绘。02 使用原加权列插值，09 作面积归一，10 和 11 来自图形数字化并作显示归一。图中能量、波长、图号、作者与原始单位的详情见对应条目。
+
+补充项目沿用[历史清单](README.md)的原表与来源。类氦 4 线与 7 线采用[等线权重及 Artemyev 理论](../gw_feedback/radial.md)。He I 3p 的 IXS 值经理论 2p 定标。O VII 的 [M1 失败例](../test_audit/S4_remediation.md)是历史能量选线对 [FAC 与直接寿命实验](../../tests/test_M1_E2_rates.py)的对照，未重新确认组态。Ne⁺ 使用[实验与现行速率](../non_xas/xfel.json)以及[同一 K 孔的 FAC 和 XATOM 辐射、Auger 速率](../systematic_xray_2026_10_02/yield.csv)，按总速率乘 ℏ 得宽度，以辐射率除以总速率得产额。未把旧 LS 列混入现行预测，宽度与产额也不独立。
+
+无同一实验的项目另列。[瑞利与康普顿](../systematic_xray_2026_10_02/README.md)用三元素各三能量，后者采用与 XATOM 匹配的 Waller–Hartree 积分。独立后处理的 FAC 比值另存，未检验能量分辨双微分截面。[碰撞激发](../scattering_spectrum_review_2026_09_24/results.json)按三种类氦离子的各自阈值归一，重算九点相对 RMS。[He⁺ 电离](../VERIFICATION.md)只给出五倍阈值的历史 FAC 6000 点对照。[辐射复合](../branch_physics/tail.md)用 [Fe²⁵⁺ 六点](../../benchmarks/results_fac_pi_rr.csv)，不同于双电子复合。[手性谱](../branch_physics/chiroptical.md)和[强场](../XFEL_GAP_ANALYSIS.md)的内部自检未作为实测结果。

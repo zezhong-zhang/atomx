@@ -1,20 +1,29 @@
 # atomx 全谱实验与领域基准对照
 
+**[全谱总图，高清 PNG](overview_zh.png)** · [矢量版首页](atomx_spectra_zh.pdf#page=1) · [原始指标与逐线编号](evidence.json) · [统计口径和来源](protocol.md#全谱总图与首页统计)
+
+[![实验、atomx 与外部代码或文献理论，12 个分图和补充核验](overview_zh.png)](overview_zh.png)
+
+首页每项统计使用自己的观测量。原 14 条 XPS 的逐线 MAE 为 0.116 eV，文献 evGW₀ 为 0.241 eV。另 16 条的 MAE 为 0.147 eV，低于 evGW₀ 的 0.285 eV，高于全解收缩 SCAN 的 0.118 eV。12 元素 Kα 在 24 条线中有 13 条偏差小于 NIST 同表理论，MAE 却为 0.517 对 0.358 eV。绝对线位和峰形各自计分。没有跨量纲胜率。
+
 **[实验与理论对照 PDF，34 页](atomx_spectra_zh.pdf)** 第 30–34 页给出[含交换的静态屏蔽](../branch_physics/ce_wstar.md)、[动态直接环](../branch_physics/ce_dring.md)、[轴向 Al 的解析响应](../branch_physics/ce_nucresp.md)、[声子与无序的逐样品检验](../branch_physics/ce_dephase.md)和[同一原始谱的位移场计时](../branch_physics/ce_reuse.md)。谱形改进与全程计时使用不同的光学模型，不能合并计分。
 
 第 26–29 页对照[两份样品的极点和逐带误差](../branch_physics/ce_localpole.md)、[33 个几何的曲率](../branch_physics/ce_khess.md)、[低温点吸收与展宽下界](../branch_physics/ce_cold.md)和[含基态的交替计时](../branch_physics/ce_overlap.md)。
 
-第 23–25 页给出[五几何 GPU 自洽、闭壳和激发态梯度、独立复核及计时](../branch_physics/ce_pack.md)、[多径向关联](../branch_physics/ce_dcorr.md)与[低温显式边带](../branch_physics/ce_sideband.md)。第 21–22 页给出[逐样品双带、GPU 常驻交换与 PySCF 独立核验](../branch_physics/ce_df.md)、[闭壳梯度](../branch_physics/ce_df_gradient.md)和含基态的实际耗时。第 16–20 页对照[周期电子力、双模变温、积分收敛和中心复用](../branch_physics/ce_force_chain.md)。第 5–8 页保留前期[周期缺陷、CeO₁₆ 响应、振电透射与独立变温核验](../branch_physics/ce_thermal.md)，第 15 页单列含基态的并发和全链实测。报告同时汇总 [Ce:YAG 样品结构和温度](../branch_physics/ce_samples.md)、[12 元素 Kα 和 La 薄膜](../nist_causal/README.md)、[类氦和硅动态响应](../gw_feedback/README.md)以及下方历史分项。PDF 使用较新的专题结果，原交互看板和表格保留历史模型。报告不合并不同实验量的分数。
+第 23–25 页给出[五几何 GPU 自洽、闭壳和激发态梯度、独立复核及计时](../branch_physics/ce_pack.md)、[多径向关联](../branch_physics/ce_dcorr.md)与[低温显式边带](../branch_physics/ce_sideband.md)。第 21–22 页给出[逐样品双带、GPU 常驻交换与 PySCF 独立核验](../branch_physics/ce_df.md)、[闭壳梯度](../branch_physics/ce_df_gradient.md)和含基态的实际耗时。第 16–20 页对照[周期电子力、双模变温、积分收敛和中心复用](../branch_physics/ce_force_chain.md)。第 5–8 页保留前期[周期缺陷、CeO₁₆ 响应、振电透射与独立变温核验](../branch_physics/ce_thermal.md)，第 15 页单列含基态的并发和全链实测。报告同时汇总 [Ce:YAG 样品结构和温度](../branch_physics/ce_samples.md)、[12 元素 Kα 和 La 薄膜](../nist_causal/README.md)、[类氦和硅动态响应](../gw_feedback/README.md)以及下方历史分项。PDF 与交互看板首页采用同一总图。下方可筛选表和分项页保留历史模型。报告不合并不同实验量的分数。
 
-[计算图表数据](evidence.py)重放铜箔带符号振荡、分子振电干涉与原跨谱比较，逐点核对硅和四个 La 膜的能轴与强度，再按原有记录组合 L 边结果。[固定输入](evidence.json)包含原协议下的有限精度观测与模型输出。文字结论和其他历史数字的来源见各页页脚。原始实验授权见[数据库](../experimental_spectra/README.md)。只有 Ce 的新方案执行了新的大规模求解。
+[计算图表数据](evidence.py)重放铜箔带符号振荡、分子振电干涉与原跨谱比较，逐点核对硅和四个 La 膜的能轴与强度，再按原有记录组合 L 边结果。[固定输入](evidence.json)包含原协议下的有限精度观测与模型输出。文字结论和其他历史数字的来源见各页页脚。原始实验授权见[数据库](../experimental_spectra/README.md)。本轮总图重放已归档的实验和参考计算。先前 Ce 专题另有大规模求解与独立计时。
 
 在仓库根目录重建报告，第一步使用项目环境，第二步使用带 ReportLab 4.4.10 的 Python，系统字体为 DejaVu Sans 与 Droid Sans Fallback Full。实现见[生成程序](report.py)。先比较指纹和数值，跨平台排版差异单独复核。测试数据复算不依赖 ReportLab。
 
 ```bash
 out=$(mktemp -d)
+PYTHONPATH=src:. .venv/bin/python -m docs.spectra_atlas.overview "$out/overview.json"
+cmp "$out/overview.json" docs/spectra_atlas/overview.json
 PYTHONPATH=src:. .venv/bin/python -m docs.spectra_atlas.evidence "$out/evidence.json"
 cmp "$out/evidence.json" docs/spectra_atlas/evidence.json
 python docs/spectra_atlas/report.py "$out/atomx_spectra_zh.pdf"
+pdftoppm -f 1 -l 1 -scale-to 4300 -singlefile -png "$out/atomx_spectra_zh.pdf" "$out/overview_zh"
 pdftoppm -scale-to 850 -png "$out/atomx_spectra_zh.pdf" "$out/page"
 ```
 
@@ -90,7 +99,7 @@ pdftoppm -scale-to 850 -png "$out/atomx_spectra_zh.pdf" "$out/page"
 
 - [L 边](../FP_XAS_L23_zh.md)以注册表而非旧表头为准。22 条输入共 62 个可用方法组合，从实验扫描和计算谱重新提取的 r、能量平移、实验和理论分支比均与原档一致。配对的 19 条包含 BL-11 的 PEY 及同期 TEY 共 8 条。剔除这 8 条后，11 条 r 均值为 0.8454、0.7743、0.3457，atomx 分别领先 OCEAN 10 条、FEFF10 11 条。仅 Kyushu 的 4 条不含 CGS f₂ 和 Zenodo 铜谱。原评分先按起始能估测位移，再以 0.02 eV 步长在附近 ±5 eV 内最大化相关，含 0.2 eV 高斯。该窗口不限制总位移为 5 eV。未使用原档里以实验 L₃ 为基准的理论 L₂ 位置来代表独立劈裂。
 - [XPS](../spectra_tier2/xps/README.md)由初末态总能量重建绝对结合能，按分子与 1s 位点匹配 [Golze、Keller 和 Rinke 的附件表 S1](https://acs.figshare.com/articles/journal_contribution/Accurate_Absolute_and_Relative_Core-Level_Binding_Energies_from_i_GW_i_/11884080)。主算与去收缩按分子等权的 MAE 为 0.1024 和 0.0793 eV，表列 PBE0 ΔSCF、evGW₀@PBE、G₀W₀@PBEh(0.45) 分别为 0.2550、0.2628、0.3089 eV。用论文另印的误差列复查逐线 MAE，最大差 0.00072 eV，来自表内舍入。不同方法的相对论处理、基组及电子相关不相同。该子集不提供 ΔCCSD(T) 排名，不能排除误差抵消。
-- [Cu](../spectra_tier2/heldout/README.md)对照 10 个温度、1 个冷却差谱、3 条独立来源扫描各 2 个能零。FEFF10 原生与附加同核需分开看。曲线来自 [Matt Newville 上传的 XASLIB #91](https://www.xaslib.xrayabsorption.org/spectrum/91/)，CC0。[NiO](../spectra_tier2/exafs/nio/README.md)基于 [Alexei Kuzmin 和 Pjotrs Žguns 实验](https://doi.org/10.5281/zenodo.19785544)的截窗派生统计，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。主窗的通过条件是同号率和变号 F1 都至少为 0.80。
+- [Cu](../spectra_tier2/heldout/README.md)对照 10 个温度、1 个冷却差谱、3 条独立来源扫描各 2 个能零。FEFF10 原生与附加同核需分开看。总图和 PDF 第 9 页的 293 K 曲线来自 [Kuzmin 铜箔十温数据](https://doi.org/10.5281/zenodo.15127434)，按 CC BY 4.0 在统一波数网格取值。独立的 10 K 扫描来自 [Matt Newville 上传的 XASLIB #91](https://www.xaslib.xrayabsorption.org/spectrum/91/)，CC0。[NiO](../spectra_tier2/exafs/nio/README.md)基于 [Alexei Kuzmin 和 Pjotrs Žguns 实验](https://doi.org/10.5281/zenodo.19785544)的截窗派生统计，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。主窗的通过条件是同号率和变号 F1 都至少为 0.80。
 - 本次重算 Fe XVII 并检查两条线的 J、宇称、方向、组态和规范。核对 Sn、Ne 和 Yb 时保留原报告的模型和有限精度，未重算这些上游波函数。表内其他结论来自链接所指项目记录。对没有同条件数据的方向，未将文献最佳值或参考程序的自检结果混入实验列。
 
 ## 如何复算
@@ -102,10 +111,10 @@ export PYTHONPATH=src:. OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS
 D=docs/spectra_atlas
 .venv/bin/python "$D/build.py"
 .venv/bin/python "$D/fe17.py"
-.venv/bin/python -m pytest -q tests/test_spectra_atlas.py
+PYTHONPATH=src:. .venv/bin/python -m pytest -q tests/test_spectra_{atlas,report}.py tests/test_atlas_{lines,loss,overview}.py
 ```
 
-[页面模板](view.html.in)由 [build.py](build.py) 注入数据。概览图截取自生成页首屏，字体和浏览器版本会影响排版。如需复核，先执行上面的生成命令，再运行
+[页面模板](view.html.in)由 [build.py](build.py) 注入数据。历史截图 `summary.png` 保留旧排版。当前首屏引用 PDF 第一页生成的 `overview_zh.png`。核对当前首屏可运行
 
 ```bash
 out=$(mktemp -d)
