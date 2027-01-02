@@ -2,6 +2,8 @@
 
 [八线历史对照](../spectra_atlas/fe_balance.md)使用各自的径向场，AtomX − FAC 为 +508 至 +762 meV。本轮在 AtomX `d8e9348c` 上固定 FAC 的场和旋量，检验一体及二体径向算符。**同输入下最大的单个积分差约 10⁻⁵ Ha。尚未比较角系数、CSF 矩阵或根，不能据此给八线偏差归因或设上限。**
 
+后续[完整 CI 与占据场对照](fe_ci.md)已执行矩阵和根的比较。[原生取表时机](fe_native.md)表明本页核验的表在跃迁计算后取得，应另取 CI 求解时的缓存积分来复核原生根。
+
 ## 两步证据
 
 1. 独立运行原 `sfac`，复用 [deck("dc")](../spectra_atlas/fe_balance.py)。Fe¹⁶⁺ 冻结 1s，L 壳单、双激发至 n≤4，只优化基态，关闭 ConfigEnergy、质量项、Breit、SE、VP。[存档](../spectra_atlas/fe_balance.json)中 15 条能级、14 条跃迁的原始行全部复现（忽略行尾空白）。这一步没有调用 AtomX 径向积分。
