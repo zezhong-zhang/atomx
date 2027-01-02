@@ -54,6 +54,12 @@ def test_joint_report_uses_both_timing_scopes_and_native_observations():
         "khess",
         "cold",
         "overlap",
+        "wstar",
+        "dring",
+        "nucresp",
+        "dephase",
+        "reuse",
+        "reuse_ao",
         "grad_probe",
         "exgrad",
         "exgrad_refine",
@@ -199,3 +205,47 @@ def test_curvatures_poles_and_timing_have_separate_scopes():
         r["film_observed"] == old["arms"][0]["film_observed"] for r in new["arms"]
     )
     assert all(len(a["load"]) == 19 for a in new["arms"])
+
+
+def test_screening_thermal_and_fields_retain_distinct_endpoints():
+    def ce(tag):
+        return evidence.read(f"branch_physics/ce_{tag}.json")
+
+    model = ce("dephase")
+    v, p = model["validation"], model["prediction"]
+    raw = ce("reuse")
+    ao = ce("reuse_ao")
+    assert v["database_sha256"] == raw["database_sha256"] == ao["database_sha256"]
+    maxima = np.max([[r["residual"] for r in axis] for axis in ao["ao"]], axis=(0, 1))
+    np.testing.assert_array_equal(maxima, raw["ao_residual"])
+    assert [a["shared"] for a in raw["arms"]] == [False, True, True, False]
+    assert all(a["checks"]["axes"] == ao["checks"]["axes"] for a in raw["arms"])
+    for k in ("film", "paterek"):
+        exp = v["positions"][k]["observed_cm1"]
+        assert exp == ce("df_clock")["controls"][k]["experiment"]["observed_cm1"]
+        for method in ("wstar", "dring"):
+            obs = ce(method)["samples"][k]
+            assert obs["observed_cm1"] == exp
+            r = obs["orders"]["5"] if method == "wstar" else obs["levels"]["2"]["dyson"]
+            np.testing.assert_allclose(
+                np.subtract(r["bands_cm1"][:2], exp), r["error_cm1"], atol=1e-7, rtol=0
+            )
+        for tag in ("count", "vertical"):
+            rel = np.array(p["positions_cm1"][k][tag]) / exp - 1
+            np.testing.assert_allclose(
+                rel, v["positions"][k]["errors"][tag]["relative"], atol=1e-12, rtol=0
+            )
+    x, y = evidence.read("spectra_atlas/evidence.json")["data"]["film"][:2]
+    assert p["film"]["nm"] == x
+    keep = (np.array(x) >= 300) & (np.array(x) <= 550)
+    assert len(x) == 56 and keep.sum() == 36
+    signal = p["film"]["stack"][1]["signal"]
+    pearson = np.corrcoef(np.array(y)[keep], np.array(signal)[keep])[0, 1]
+    np.testing.assert_allclose(
+        pearson, v["film"]["stack"][1]["pearson_300_550"], rtol=0, atol=1e-12
+    )
+    old = ce("cold")["fine"]["absorption_cm_1"]["gaussian"]["total"][0]
+    new = p["absorption_cm_1"]["count"]["total"][0]
+    assert all(a < b for a, b in zip(new, old, strict=True))
+    assert old[0] / old[1] < new[0] / new[1] < v["observed"]["endpoint_340_460"][0]
+    assert ce("nucresp")["response"]["oracle_ov"] < 1e-10

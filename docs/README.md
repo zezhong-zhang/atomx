@@ -12,6 +12,7 @@ bind claims to their original source and inputs.
 - [Atomic states and optimization](ATOMIC_STATE_DESIGN.md): current selectors, common-orbital objectives, explicit basis tracking and remaining proposals.
 - [XFEL design and evidence](XFEL_GAP_ANALYSIS.md): rate/coherent workflows, model boundaries and dated measurements.
 - [XFEL core modalities, SOTA, challenges and agent path](XFEL_CORE_MODALITIES_SOTA_AND_AGENT_PATH.md): 核心模态 / SOTA 代码全景 / 前沿挑战分级 / agentic-science 工作流与实验一致化路线.
+- [CeO₁₆ 屏蔽自能、解析核响应、声子与无序及位移场复用](branch_physics/ce_reuse.md)汇总全谱 PDF 第 30–34 页。逐样品对照区分垂直激发、连续边带峰和薄膜透射。
 - [CeO₁₆ 逐样品双带、温变吸收与含基态计时](branch_physics/ce_overlap.md)汇总全谱 PDF 第 26–29 页的独立复核。另见[极点阶段 GPU 计时](branch_physics/ce_fastpole.md)和[两轴曲率检验](branch_physics/ce_khess.md)。
 - [CeO₁₆ 五几何自洽与独立复算](branch_physics/ce_pack.md)给出含基态的交替耗时、长键误差来源、双重态响应、EFG 双带和低温振电边带。全谱 PDF 第 23–25 页列出各自通过和失败的条件。
 - [全谱实验与理论对照 PDF](spectra_atlas/atomx_spectra_zh.pdf)汇总逐谱误差、外码对照与计时。[CeO₁₆ 密度拟合与 GPU 响应](branch_physics/ce_df.md)核对 PySCF 的 45 组全空间方程、两方向解析梯度和含基态计时。[Ce 双模与周期缺陷力](branch_physics/ce_force_chain.md)比较同位替换、有限频率偶极导数、两波长吸收与共享中心耗时。[Ce:YAG 变温与透射检验](branch_physics/ce_thermal.md)核对有限频率顶角、谱宽、样品间带位差和含基态计时。[逐样品基线](branch_physics/ce_samples.md)给出应变与反位、显式外氧联合弛豫、光学顶角和降温预测。

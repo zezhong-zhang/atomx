@@ -125,7 +125,7 @@ def finish(n, *links):
     if x > 572:
         raise ValueError("sources overflow")
     txt(40, 818, "ATOMX     /     SPECTROSCOPY     +     EXPERIMENT", 7.7, GREY, True)
-    txt(555, 818, f"{n:02}    /    29", 8, INK, True, "right")
+    txt(555, 818, f"{n:02}    /    34", 8, INK, True, "right")
     c.showPage()
 
 
@@ -231,7 +231,7 @@ def overview(d):
     box(0, 0, W, 257, DARK)
     box(40, 36, 6, 18, "#57D5BD")
     txt(54, 51, "atomx    /    RESEARCH  REPORT", 12, WHITE, True)
-    txt(555, 51, "2027.01.02     ·     01 — 29", 9, "#96CDC8", True, "right")
+    txt(555, 51, "2027.01.02     ·     01 — 34", 9, "#96CDC8", True, "right")
     txt(40, 115, "谱学计算与实验的距离", 32, WHITE, True)
     txt(41, 147, "从气相线位到晶体吸收、能损与散射谱", 15, "#B6DCD9")
     txt(
@@ -244,24 +244,22 @@ def overview(d):
     txt(
         41,
         219,
-        "第 26–29 页   /   自能极点、激发态曲率、低温吸收与全流程计时",
+        "第 30–34 页   /   屏蔽自能、核响应、声子与无序、位移场复用",
         10,
         "#B6DCD9",
     )
-    film = ce("force_chain")["film"]
-    ratio = film["cases"]["distinct_dynamic"]["cases"][1]["substrate_blank"]["sampled"][
-        "ratio"
-    ]
+    film = ce("dephase")["validation"]["film"]
+    ratio = film["stack"][1]["areas"]["ratio"]
     for i, (v, label, note) in enumerate(
         [
             ("3 / 3", "Ce IV 气相线位", "三线相对误差均在 ±1% 内"),
             (
-                f"{ratio:.3f} / {film['observed']['ratio']:.3f}",
+                f"{ratio:.3f} / {film['measured']['ratio']:.3f}",
                 "参考膜双带采样面积比",
-                "双模计算与实验，56 个采样位置",
+                "多模计算与实验，56 个采样位置",
             ),
             (
-                f"{max(ce('overlap')['ao_residual']):.2e}",
+                f"{max(ce('reuse')['ao_residual']):.2e}",
                 "PySCF 复核的最大残差",
                 "参考膜 · 两个时间方向与偶极浴",
             ),
@@ -277,7 +275,7 @@ def overview(d):
         [118, 198, 199],
         ["观测量", "已有证据", "限制与所在页"],
         [
-            ["Ce:YAG 吸收", "参考膜主计算双带达标", "增广与跨样品未通过   02–08"],
+            ["Ce:YAG 吸收", "仅参考膜的垂直双带达标", "跨样品与峰顶未通过   02–08、33"],
             [
                 "L 边吸收谱形",
                 "19 条中 18 条 r 高于 OCEAN",
@@ -2786,6 +2784,430 @@ def hessian_page():
     )
 
 
+WSTAR = ("静态屏蔽与交换", NOW + "branch_physics/ce_wstar.md")
+DRING = ("动态电荷响应", NOW + "branch_physics/ce_dring.md")
+NUC = ("解析核响应", NOW + "branch_physics/ce_nucresp.md")
+BATH = ("声子与位点", NOW + "branch_physics/ce_dephase.md")
+REUSE = ("位移场复用", NOW + "branch_physics/ce_reuse.md")
+
+
+def screening_page():
+    w, d = (ce(k)["samples"] for k in ("wstar", "dring"))
+    begin(
+        30,
+        "CeO₁₆   /   屏蔽自能",
+        "屏蔽减轻了 4f 过度稳定，绝对线位仍偏高",
+        "同一套晶体与幽灵轨道。保留两端各自的非对角自能，比较三种互斥的关联近似，不拼接能量修正。",
+    )
+    sub(164, "屏蔽后的第一带偏差仍大于样品差", "能量及间距误差   /   cm⁻¹")
+    rows = []
+    for sample, k in [("膜", "film"), ("EFG", "paterek")]:
+        x, y = d[k]["observed_cm1"]
+        for model, bands in [
+            ("实验", (x, y)),
+            ("静态主线", ce("df_clock")["controls"][k]["bands_cm1"]),
+            ("裸极点", ce("localpole")["samples"][k]["orders"]["5"]["bands_cm1"]),
+            ("静态屏蔽含交换", w[k]["orders"]["5"]["bands_cm1"]),
+            ("动态直接环", d[k]["levels"]["2"]["dyson"]["bands_cm1"]),
+        ]:
+            u, v = bands[:2]
+            rows.append(
+                [
+                    sample,
+                    model,
+                    f"{u:,.0f}",
+                    f"{v:,.0f}",
+                    "—"
+                    if model == "实验"
+                    else (f"{u / x - 1:+.2%}", RUST if abs(u / x - 1) > 0.01 else TEAL),
+                    "—" if model == "实验" else f"{v - u - (y - x):+,.0f}",
+                ]
+            )
+    table(
+        180,
+        [55, 115, 83, 83, 90, 89],
+        ["样品", "比较", "第一带", "第二带", "第一带误差", "间距误差"],
+        rows,
+        h=20.5,
+        left=(0, 1),
+    )
+    sub(441, "重复计数能排除到哪一步", "两个外顶角共享同一屏蔽因子")
+    a = d["film"]["host"]
+    lines(
+        468,
+        "静态计算在两条腿上各用逆介电矩阵的正平方根，保留直接与交换。直接项恰好还原一次静态环求和。",
+        "两条腿都用完整屏蔽会再次削弱同一激发。静态检查无法排除动态交换以及气相与晶体之间的全部重复图。",
+        f"参考膜晶体端的静态近似损失了 {a['charge_deficit_Ha2'] / a['trace_C_Ha2']:.2%} 的高频电荷矩。动态直接环还匹配一个虚频点的值和对频率平方的导数。",
+    )
+    sub(552, "保留平均场交换，未加关联交换顶角", "二级近似   /   每端 12,984 个浴极点")
+    a, b = [d["film"]["levels"][k]["dyson"]["bands_cm1"][0] for k in ("1", "2")]
+    lines(
+        578,
+        f"只约束零频和高频时，膜的第一带还要高 {a - b:,.1f} cm⁻¹。有限频率的分辨率仍在影响结果。",
+        "直接环与含交换的静态方案同时改变了频率依赖和顶角，不能把线位差直接归因于交换。",
+        f"四端点从已存的密度拟合因子构建和求根，共用 {ce('dring')['wall_s'] + ce('dring')['projection_s']:.2f} 秒，未计入基态。",
+    )
+    takeaway(
+        689,
+        "两种屏蔽都无法替换静态主线",
+        "应在同一动态电荷空间检验反对称顶角、活性空间内的重复贡献和频率收敛。不能用实验反推扣除量。",
+    )
+    finish(30, WSTAR, DRING, POLE, FILM, EFG)
+
+
+def cation_page():
+    z = ce("nucresp")
+    begin(
+        31,
+        "CeO₁₆   /   局部结构",
+        "电子弛豫反转了第一带对 Al 位移的响应",
+        "参考膜的两个轴向 Al 离子同时沿各自的键向外移动。使用连续 Y 赝势，固定 Ce、O、辅助基和诱导偶极位置。",
+    )
+    sub(165, "同一位移下的两条激发能斜率", "正值表示蓝移   /   cm⁻¹ 每 bohr")
+    rows = []
+    for label, v in zip(
+        [
+            "Al 单极与短程赝势",
+            "直接诱导偶极",
+            "密度与诱导偶极响应",
+            "占据排除与径向基响应",
+            "合计",
+        ],
+        [*z["components_cm1_bohr"], z["gap_cm1_bohr"]],
+        strict=True,
+    ):
+        u, w = v[7:9]
+        rows.append([label, f"{u:+,.2f}", f"{w:+,.2f}", f"{w - u:+,.2f}"])
+    table(
+        182,
+        [170, 115, 115, 115],
+        ["贡献", "第一带", "第二带", "间距"],
+        rows,
+        h=24,
+        em=(1,),
+    )
+    lines(
+        350,
+        "各项在同一组中心态上投影。第一带的正负大项抵消，忽略电子密度的响应会预测红移。",
+        "这里的斜率只在中心附近有效。EFG 缺少相同坐标上的位移测量，无法从该导数确定其真实应变。",
+    )
+    sub(
+        406,
+        "用四个独立位移的非线性自洽解核验",
+        "12 对态   /   最大绝对误差   /   Ha 每 bohr",
+    )
+    rows = []
+    for name, r in zip(["小步长", "大步长", "四阶外推"], z["differences"], strict=True):
+        dx = [a - b for a, b in zip(r["levels"], z["levels_Ha_bohr"], strict=True)]
+        rows.append(
+            [
+                name,
+                *[
+                    f"{n:.2e}"
+                    for n in [
+                        r["errors"]["free"],
+                        r["errors"]["attachment"],
+                        r["errors"]["levels"],
+                        max(abs(x - dx[0]) for x in dx),
+                    ]
+                ],
+            ]
+        )
+    table(
+        421,
+        [109, 96, 111, 98, 101],
+        ["差分对照", "闭壳能", "矩阵元", "附着能", "激发能"],
+        rows,
+        h=24,
+        em=(4,),
+    )
+    r = z["response"]
+    lines(
+        545,
+        "步长为 0.0025 和 0.005 bohr。外推误差门槛 1.0e−6 Ha/bohr。求解 448 × 93 个轨道分量和 456 个偶极分量。",
+        f"在相同响应密度上，以 PySCF 在 AO 空间重建密度拟合的库仑和交换作用，轨道残差 {r['oracle_ov']:.2e}，偶极残差 {r['dipole_residual']:.2e}。",
+        f"含四次位移和校验共 {z['stages']['finish'][0]:.2f} 秒，沿用已收敛的中心与气相解。",
+    )
+    sub(625, "解析导数覆盖的物理范围", "保持 D₂ 对称性的单一核方向")
+    lines(
+        650,
+        "从赝势、极化、密度响应和径向投影一直求导到自旋双重态。只在固定的 AO 中心上完成这条计算链。",
+    )
+    takeaway(
+        689,
+        "边界 Al 方向通过，移动氧基组的激发态解析梯度仍待验证",
+        "第 27 页氧位移使用另一边界势及数值核导数。两者不能直接组合成某个样品的完整力场。",
+    )
+    finish(
+        31,
+        NUC,
+        ("四点核验", NOW + "branch_physics/ce_nucresp.json"),
+        HESS,
+        ("连续 Y 势", NOW + "branch_physics/ce_ygauss.py"),
+    )
+
+
+def thermal_bath_page():
+    z = ce("dephase")
+    p, v = z["prediction"], z["validation"]
+    obs = v["observed"]
+    begin(
+        32,
+        "Ce:YAG   /   声子与温度",
+        "低温双波长比值改善，升温幅度仍过大",
+        "两带共用最低 5d 跃迁的外部 DFT 声子谱。沿用平衡点电子能量与振子强度，未叠加原双模及偶极导数。",
+    )
+    sub(164, "陶瓷总吸收，含宿主", "340 与 460 nm   /   冷端 123 K，热端 473 K")
+    rows = [
+        ["实验", *[f"{x:.4f}" for x in obs["endpoint_340_460"] + obs["hot_over_cold"]]]
+    ]
+    for label, case in [
+        ("原双模", ce("cold")["comparison"]["gaussian"]),
+        ("共享多模", v["comparison"]["count"]),
+        ("电子布居冻结", v["comparison"]["fixed_e"]),
+        ("声子分布冻结", v["comparison"]["fixed_ph"]),
+    ]:
+        y = case["ratio_340_460"]
+        rows.append(
+            [
+                label,
+                f"{y[0]:.4f}",
+                f"{y[-1]:.4f}",
+                *[
+                    f"{r['hot_over_cold']:.4f}"
+                    for r in case["scores"]["total"]["channels"]
+                ],
+            ]
+        )
+    table(
+        181,
+        [115, 100, 100, 100, 100],
+        ["来源", "冷 340/460", "热 340/460", "340 热/冷", "460 热/冷"],
+        rows,
+        h=22,
+        em=(1, 3),
+    )
+    sub(345, "分别冻结一个自由度，判断升温方向", "计算值   /   各曲线以 123 K 归一")
+    series = [obs["temperature_K"]]
+    for k in ("count", "fixed_e", "fixed_ph"):
+        tr = p["absorption_cm_1"][k]["total"]
+        series.append([row[0] / tr[0][0] for row in tr])
+    graph(
+        392,
+        112,
+        series,
+        [123, 173, 223, 298, 373, 423, 473],
+        [0, 1, 2, 3, 4],
+        ["共享多模", "冻结电子布居", "冻结声子分布"],
+        "温度 / K",
+        "340 nm 归一吸收",
+    )
+    share = [sum(branch[0] for branch in a[1]) for a in p["ce_fractions"]]
+    decay = [r["first_decay_fs"] for r in p["blocks"]]
+    old = ce("cold")["fine"]["absorption_cm_1"]["gaussian"]["total"][0]
+    new = p["absorption_cm_1"]["count"]["total"][0]
+    lines(
+        559,
+        f"123 K 时，340 nm 总吸收从 {old[0]:.2f} 降到 {new[0]:.2f} cm⁻¹，460 nm 从 {old[1]:.2f} 降到 {new[1]:.2f} cm⁻¹。比值提高源于分母下降更多。",
+        f"在此模型中，340 nm 的 Ce 耗散来自第二个 4f 初态的份额从 {share[0]:.2%} 增至 {share[-1]:.2%}。只让声子升温，吸收反而下降。",
+        f"多模相关函数的模首次降到 1/e，冷端需 {decay[0]:.2f} fs，热端需 {decay[-1]:.2f} fs。谐振浴仍会复相，这不是不可逆寿命。",
+        "按净声子数分别保留条件均值和方差，分离弹性线。高斯近似在低温弱分支上仍有详细平衡误差。",
+        f"重放声子和实验算例用时 {z['wall_s']:.2f} 秒，复用已存电子态。陶瓷借用参考膜的电子结构，未引入实测缺陷比例。",
+    )
+    takeaway(
+        689,
+        "低温 340/460 nm 比值仍只有实测的约四分之一",
+        "340 nm 七个非锚点的平均绝对误差为 0.9621，常量模型为 0.3064。第二带独立声子耦合仍未知。",
+    )
+    finish(
+        32,
+        BATH,
+        COLD,
+        ("本越伸二 · 图 1", ce("temperature")["url"] + "#page=1"),
+        ("声子输入", NOW + "branch_physics/ce_transmit_phonons.json"),
+    )
+
+
+def sample_bath_page(d):
+    z = ce("dephase")
+    p, v = z["prediction"], z["validation"]
+    old = ce("force_chain")["film"]["cases"]["distinct_dynamic"]["cases"][1][
+        "substrate_blank"
+    ]
+    film = v["film"]["stack"][1]
+    begin(
+        33,
+        "Ce:YAG   /   逐样品复核",
+        "薄膜曲线更接近实验，第一带峰顶仍偏低",
+        "295 K，膜厚按 10 μm 情景，扣除未掺杂基底。图中各自按窗内峰高归一，面积比在原采样位置积分。",
+    )
+    sub(164, "参考膜 1 的透射吸光度", "全谱 56 点   /   图示窗内 36 点")
+    xx, yy = d["film"][:2]
+    sel = [i for i, x in enumerate(xx) if 300 <= x <= 550]
+
+    def norm(vals):
+        a = [vals[i] for i in sel]
+        return [x / max(a) for x in a]
+
+    graph(
+        210,
+        115,
+        [
+            [xx[i] for i in sel],
+            norm(yy),
+            norm(p["film"]["stack"][1]["signal"]),
+            norm(old["values"]),
+        ],
+        [300, 350, 400, 450, 500, 550],
+        [-0.1, 0.2, 0.5, 0.8, 1.1],
+        ["实验", "共享多模", "原双模"],
+        "波长 / nm",
+        "相对吸光度",
+    )
+    lines(
+        385,
+        f"第二带与第一带面积比从 {old['sampled']['ratio']:.4f} 变为 {film['areas']['ratio']:.4f}，实测 {v['film']['measured']['ratio']:.4f}。窗内相关系数从 {old['pearson_300_550']:.3f} 提至 {film['pearson_300_550']:.3f}。",
+        "按波数插入端点，弦线扣底保留负值。膜厚未实测。归一后谱形更接近，不能据此判断绝对吸收。",
+    )
+    sub(443, "从垂直激发到连续声子边带的峰顶", "波数轴的振子强度密度   /   cm⁻¹")
+    rows = []
+    for name, k in [("参考膜", "film"), ("EFG", "paterek")]:
+        for label, tag in [("垂直", "vertical"), ("边带", "count")]:
+            err = v["positions"][k]["errors"][tag]
+            rows.append(
+                [
+                    name,
+                    label,
+                    *[f"{x:,.0f}" for x in p["positions_cm1"][k][tag]],
+                    *[
+                        (f"{x:+.2%}", RUST if abs(x) > 0.01 else TEAL)
+                        for x in err["relative"]
+                    ],
+                    f"{err['spacing_error_cm1']:+.1f}",
+                ]
+            )
+    table(
+        459,
+        [67, 54, 75, 75, 79, 79, 86],
+        ["样品", "比较", "第一带", "第二带", "一带误差", "二带误差", "间距偏差"],
+        rows,
+        h=22,
+        left=(0, 1),
+    )
+    x = v["positions"]["paterek"]["observed_cm1"]
+    geo = p["geometry"]
+    lines(
+        597,
+        "边带峰不含离散零声子线，也未加仪器展宽。EFG 第一带相对膜仅高约 7 cm⁻¹，实测高约 412 cm⁻¹。",
+        "另算较小的 CeO₈ 簇，保留周期弛豫的名义位点与两种反位。任意非负混合的冷态双带重心，",
+        f"距离 EFG 实验至少 {geo['efg_min_cm1'][0] / x[0] - 1:.2%} 和 {1 - geo['efg_max_cm1'][1] / x[1]:.2%}。这些位点的实际含量未知，未将它们叠加到上图。",
+    )
+    takeaway(
+        689,
+        "带间距误差缩小，两个样品的第一带绝对误差都扩大",
+        "垂直能差、连续边带峰顶和经薄膜传输后的极大值是三种观测量。逐样品双带 1% 目标仍未达到。",
+    )
+    finish(
+        33, FILM, EFG, BATH, ("位点与结构", NOW + "branch_physics/ce_defect_relax.json")
+    )
+
+
+def reuse_page():
+    z = ce("reuse")
+    ao = ce("reuse_ao")
+    peaks = [
+        max(row["residual"][k] for axis in ao["ao"] for row in axis) for k in range(4)
+    ]
+    if (
+        [len(a) for a in ao["ao"]] != [15] * 3
+        or peaks != z["ao_residual"]
+        or any(r["checks"]["axes"] != ao["checks"]["axes"] for r in z["arms"])
+    ):
+        raise ValueError("independent AO residuals do not match the timed vectors")
+    begin(
+        34,
+        "CeO₁₆   /   计算成本",
+        "复用不动的场，保留每次位移的独立自洽解",
+        "固定 12 个逻辑 CPU、一张 GPU 和原单模光学模型。每次重算气相 GW 与五个几何的基态，计时至实验评分。",
+    )
+    sub(164, "相同的能量和原始谱，负载差异很大", "阶段列为从起点到阶段完成的秒数")
+    rows = []
+    for name, r in zip(
+        ["A₁ 原路径", "B₁ 复用", "B₂ 复用", "A₂ 原路径"], z["arms"], strict=True
+    ):
+        values = [
+            r["gas_s"],
+            r["transform_s"],
+            r["optics_s"],
+            max(r["through_probes_s"]),
+            r["wall_s"],
+        ]
+        peak = max(r["load"])
+        rows.append(
+            [
+                name,
+                *[f"{v:.2f}" for v in values],
+                (f"{peak:.2f}", RUST if peak >= 16 else TEAL),
+            ]
+        )
+    table(
+        179,
+        [90, 61, 77, 72, 73, 73, 69],
+        ["运行", "气相", "中心变换", "光学", "末位移", "全程", "负载峰"],
+        rows,
+        h=24,
+        em=(5,),
+    )
+    lines(
+        323,
+        f"两对全程时间之比分别是 {z['pairs'][0]:.3f} 和 {z['pairs'][1]:.3f}，总和比 {z['ratio']:.3f}。每次检查 19 个负载样本，任一达到 16 即超限。",
+        "中心变换提前结束，最晚收敛的位移仍决定总用时。第一轮气相也明显更慢，不能把差值归因于场复用。",
+    )
+    sub(385, "固定场与位移场分开核验", "541 个 AO   /   152 个偶极   /   双精度")
+    fields = z["fields"]["rows"][1:]
+    rows = [
+        [
+            f"{r['q_bohr']:+.3f}",
+            f"{r['full_s']:.3f}",
+            f"{r['partial_s']:.3f}",
+            f"{r['components']:,}",
+        ]
+        for r in fields
+    ]
+    table(
+        401,
+        [105, 127, 126, 157],
+        ["位移 / bohr", "全场 / 秒", "分块重建 / 秒", "逐位相同的数值个数"],
+        rows,
+        h=21,
+        em=(2,),
+    )
+    a, b = [sum(r[k] for r in fields) for k in ("full_s", "partial_s")]
+    lines(
+        532,
+        f"四个非中心点的单核积分与重组共 {a:.2f} → {b:.2f} 秒。每点先全场后分块，未交替计时，未计完整自洽。",
+        "复用 Ce 和外氧共 15,051 个固定 AO 对。移动内氧涉及的左右导数、极化源、白化和电子密度逐点重算。",
+    )
+    sub(592, "用本次气相解重建 PySCF 对照", "3 个偏振 × 15 个频率")
+    lines(
+        617,
+        f"另用 {ao['wall_s']:.2f} 秒重建中心基态并检查 45 组全空间方程，最大残差 {max(peaks):.2e}。复用被检验的响应向量。",
+        "独立核对的是库仑、交换作用及残差。第 30–33 页的屏蔽、核响应和多模谱另算，不计入本页四轮用时。",
+    )
+    takeaway(
+        689,
+        "数值复核通过，十倍加速与受控计时均未通过",
+        "本轮只重用本次计算生成的场。结论限于参考膜的五点计算，未切换默认路径。",
+    )
+    finish(
+        34,
+        REUSE,
+        ("独立复核", NOW + "branch_physics/ce_reuse_ao.json"),
+        OVERLAP,
+        ("全谱重建", NOW + "spectra_atlas/README.md"),
+    )
+
+
 def main(path):
     global c
     d = load()
@@ -2822,6 +3244,11 @@ def main(path):
     hessian_page()
     cold_page()
     overlap_page()
+    screening_page()
+    cation_page()
+    thermal_bath_page()
+    sample_bath_page(d)
+    reuse_page()
     c.save()
 
 

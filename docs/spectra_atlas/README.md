@@ -1,6 +1,8 @@
 # atomx 全谱实验与领域基准对照
 
-**[实验与理论对照 PDF，29 页](atomx_spectra_zh.pdf)** 第 26–29 页对照[两份样品的极点和逐带误差](../branch_physics/ce_localpole.md)、[33 个几何的曲率](../branch_physics/ce_khess.md)、[低温点吸收与展宽下界](../branch_physics/ce_cold.md)和[含基态的交替计时](../branch_physics/ce_overlap.md)。
+**[实验与理论对照 PDF，34 页](atomx_spectra_zh.pdf)** 第 30–34 页给出[含交换的静态屏蔽](../branch_physics/ce_wstar.md)、[动态直接环](../branch_physics/ce_dring.md)、[轴向 Al 的解析响应](../branch_physics/ce_nucresp.md)、[声子与无序的逐样品检验](../branch_physics/ce_dephase.md)和[同一原始谱的位移场计时](../branch_physics/ce_reuse.md)。谱形改进与全程计时使用不同的光学模型，不能合并计分。
+
+第 26–29 页对照[两份样品的极点和逐带误差](../branch_physics/ce_localpole.md)、[33 个几何的曲率](../branch_physics/ce_khess.md)、[低温点吸收与展宽下界](../branch_physics/ce_cold.md)和[含基态的交替计时](../branch_physics/ce_overlap.md)。
 
 第 23–25 页给出[五几何 GPU 自洽、闭壳和激发态梯度、独立复核及计时](../branch_physics/ce_pack.md)、[多径向关联](../branch_physics/ce_dcorr.md)与[低温显式边带](../branch_physics/ce_sideband.md)。第 21–22 页给出[逐样品双带、GPU 常驻交换与 PySCF 独立核验](../branch_physics/ce_df.md)、[闭壳梯度](../branch_physics/ce_df_gradient.md)和含基态的实际耗时。第 16–20 页对照[周期电子力、双模变温、积分收敛和中心复用](../branch_physics/ce_force_chain.md)。第 5–8 页保留前期[周期缺陷、CeO₁₆ 响应、振电透射与独立变温核验](../branch_physics/ce_thermal.md)，第 15 页单列含基态的并发和全链实测。报告同时汇总 [Ce:YAG 样品结构和温度](../branch_physics/ce_samples.md)、[12 元素 Kα 和 La 薄膜](../nist_causal/README.md)、[类氦和硅动态响应](../gw_feedback/README.md)以及下方历史分项。PDF 使用较新的专题结果，原交互看板和表格保留历史模型。报告不合并不同实验量的分数。
 

@@ -2,6 +2,8 @@
 
 **Ce IV 三条绝对线位达到 1% 目标。Ce:YAG 双带和 N₂ 逐扫描谱形仍有偏差。**
 
+[全谱 PDF 第 30–34 页与位移场复用](ce_reuse.md)比较[静态含交换](ce_wstar.md)与[动态直接环](ce_dring.md)，另列[轴向 Al 解析导数](ce_nucresp.md)与[声子和无序实验检验](ce_dephase.md)。光学计时与谱形试验分别验收。
+
 [全谱 PDF 第 26–29 页与从头复算](ce_overlap.md)保留四次全程时间和 45 组独立方程检验。另见[双端自能极点](ce_localpole.md)、[分块矩阵收缩](ce_fastpole.md)、[两轴附着态曲率](ce_khess.md)和[低温自然线宽](ce_cold.md)。
 
 [五几何 GPU 自洽、解析本征态响应与实验验收](ce_pack.md)见全谱 PDF 第 23–25 页。[完整收缩壳](ce_grad_probe.md)解决闭壳长键残差。[多径向二阶关联](ce_dcorr.md)损害绝对线位，[显式双模边带](ce_sideband.md)未提供足够的低温窗内权重。
