@@ -1,5 +1,7 @@
 # atomx 全谱实验与领域基准对照
 
+[全谱学与 118 元素物理路线图](../spectra_strategy/README.md) · [逐元素实验覆盖地图](../spectra_strategy/index.html) · [战略 PDF](../spectra_strategy/strategy_zh.pdf)。以 2027-01-02 的目录和归档计算为据，区分电荷态、样品、实测与同条件对照。
+
 **[全谱总图，高清 PNG](overview_zh.png)** · [矢量版首页](atomx_spectra_zh.pdf#page=1) · [原始指标与逐线编号](evidence.json) · [统计口径和来源](protocol.md#全谱总图与首页统计)
 
 [![实验、atomx 与外部代码或文献理论，12 个分图和补充核验](overview_zh.png)](overview_zh.png)
